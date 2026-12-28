@@ -1,0 +1,337 @@
+const C = window.CONFIG;
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_PUBLISHABLE_KEY);
+const root = document.getElementById("app");
+let user = null, profile = null, tab = "screeners";
+
+// Builds elements with text only, so names and results can never inject HTML.
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k in n && k !== "list") n[k] = v;
+    else n.setAttribute(k, v);
+  }
+  n.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
+  return n;
+}
+const card = (...kids) => el("div", { className: "card" }, ...kids);
+const muted = (t) => el("p", { className: "muted" }, t);
+const button = (text, onclick, className = "") => el("button", { type: "button", className, onclick: guard(onclick) }, text);
+function field(label, attrs = {}) {
+  const input = el("input", attrs);
+  return { input, node: el("div", {}, el("label", {}, label, input)) };
+}
+function guard(fn) {
+  return async (e) => {
+    const b = e?.currentTarget?.tagName === "BUTTON" ? e.currentTarget : null;
+    if (b) b.disabled = true;
+    try { await fn(e); } catch (err) { alert(err.message || String(err)); }
+    if (b) b.disabled = false;
+  };
+}
+async function q(promise) {
+  const { data, error } = await promise;
+  if (error) throw error;
+  return data;
+}
+async function api(body) {
+  const { data, error } = await sb.functions.invoke("api", { body });
+  if (error) {
+    const detail = await error.context?.json?.().catch(() => null);
+    throw new Error(detail?.error || error.message);
+  }
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+// ---------- sign in / register ----------
+function authScreen(mode = "signin") {
+  const email = field("Email", { type: "email", autocomplete: "email", required: true });
+  const pass = field("Password (at least 8 characters)", { type: "password", minLength: 8, required: true, autocomplete: mode === "register" ? "new-password" : "current-password" });
+  const code = field("Invite code", { required: true, autocapitalize: "characters" });
+  const msg = el("p", { role: "status" });
+  const submit = guard(async (e) => {
+    e.preventDefault();
+    msg.className = ""; msg.textContent = "";
+    const creds = { email: email.input.value.trim(), password: pass.input.value };
+    const redirect = location.origin + location.pathname;
+    let error;
+    if (mode === "signin") ({ error } = await sb.auth.signInWithPassword(creds));
+    if (mode === "register") ({ error } = await sb.auth.signUp({ ...creds, options: { emailRedirectTo: redirect, data: { invite_code: code.input.value.trim() } } }));
+    if (mode === "forgot") ({ error } = await sb.auth.resetPasswordForEmail(creds.email, { redirectTo: redirect }));
+    if (error) {
+      msg.className = "error";
+      msg.textContent = /database error/i.test(error.message) ? "That invite code is wrong or already used." : error.message;
+    } else if (mode === "register") msg.textContent = "Check your email and open the confirmation link, then sign in here.";
+    else if (mode === "forgot") msg.textContent = "If that email has an account, a reset link is on its way.";
+  });
+  const title = { signin: "Sign in", register: "Register", forgot: "Reset password" }[mode];
+  root.replaceChildren(el("h1", {}, "Stock Screener"), card(
+    el("form", { onsubmit: submit },
+      el("h2", {}, title), email.node, mode !== "forgot" && pass.node, mode === "register" && code.node,
+      el("div", { className: "row" }, el("button", { className: "primary" }, title)), msg),
+    el("div", { className: "row" },
+      mode !== "signin" && button("Back to sign in", () => authScreen("signin"), "link"),
+      mode === "signin" && button("I have an invite code", () => authScreen("register"), "link"),
+      mode === "signin" && button("Forgot password?", () => authScreen("forgot"), "link"))));
+}
+
+function newPasswordScreen() {
+  const pass = field("New password", { type: "password", minLength: 8 });
+  root.replaceChildren(el("h1", {}, "Choose a new password"), card(pass.node, el("div", { className: "row" },
+    button("Save", async () => { await q(sb.auth.updateUser({ password: pass.input.value })); await start(); }, "primary"))));
+}
+
+// ---------- API keys ----------
+function keyCard(provider, title, help, saved) {
+  const key = field(saved ? `Saved key ends in ${saved.last4}. Paste a new one to replace it.` : "Paste your API key", { type: "password", autocomplete: "off" });
+  const out = el("div", {});
+  return card(el("h2", {}, title), muted(help), key.node, el("div", { className: "row" },
+    button(saved ? "Replace" : "Save", async () => {
+      await api({ action: "save_key", provider, key: key.input.value });
+      await render();
+    }, "primary"),
+    saved && button("Test", async () => {
+      out.replaceChildren(muted("Testing…"));
+      try {
+        const r = await api({ action: "test_key", provider });
+        if (provider === "arthara") out.replaceChildren(el("p", {}, `Works. Received ${r.rows} rows. Requests left: ${r.quota_left ?? "not stated"}.`));
+        else out.replaceChildren(qanvoResult(r, true));
+      } catch (e) { out.replaceChildren(el("p", { className: "error" }, e.message)); }
+    }),
+    saved && button("Remove", async () => {
+      if (confirm("Remove this key?")) { await api({ action: "delete_key", provider }); await render(); }
+    }, "danger")), out);
+}
+function qanvoResult(r, showRaw) {
+  return el("div", {},
+    el("p", { className: r.understood ? "" : "error" }, r.understood
+      ? `${r.symbols.length} stocks returned${r.total ? ` of ${r.total}` : ""}.${r.incomplete ? " This is NOT the full list." : ""}`
+      : "Connected, but the app couldn't read the answer."),
+    r.symbols.length ? muted(r.symbols.join(", ")) : null,
+    (showRaw || !r.understood) && el("details", {}, el("summary", {}, "Qanvo's raw answer"), el("pre", {}, r.raw)));
+}
+const QANVO_HELP = "Used first for screening. Create a free key in your qanvo.app account.";
+const ARTHARA_HELP = "Optional. Used first for Indonesian prices and charts. Paid plan from arthara.id.";
+async function savedKeys() {
+  const rows = await q(sb.from("user_keys").select("provider,last4"));
+  return Object.fromEntries(rows.map((r) => [r.provider, r]));
+}
+
+async function onboarding() {
+  const keys = await savedKeys();
+  root.replaceChildren(el("h1", {}, "Connect your data"),
+    muted("Both are optional. Without a key the app uses Yahoo Finance. You can change these later in Settings."),
+    keyCard("qanvo", "Qanvo API key", QANVO_HELP, keys.qanvo),
+    keyCard("arthara", "Arthara API key", ARTHARA_HELP, keys.arthara),
+    button(keys.qanvo || keys.arthara ? "Continue" : "Skip for now", async () => {
+      await q(sb.from("profiles").update({ onboarded: true }).eq("id", user.id));
+      profile.onboarded = true;
+      await render();
+    }, "primary"));
+}
+
+// ---------- screeners ----------
+const RULES = {
+  macd_bull: ["MACD crosses above signal"], macd_bear: ["MACD crosses below signal"],
+  price_cross_above_sma: ["Price crosses above SMA", ["n", "Days", 20]],
+  price_cross_below_sma: ["Price crosses below SMA", ["n", "Days", 20]],
+  sma_golden_cross: ["Fast SMA crosses above slow SMA", ["fast", "Fast days", 20], ["slow", "Slow days", 50]],
+  rsi_below: ["RSI (14) below", ["value", "Level", 30]], rsi_above: ["RSI (14) above", ["value", "Level", 70]],
+  volume_spike: ["Volume above 20-day average", ["value", "Times", 2]],
+  min_price: ["Price at least (Rp)", ["value", "Rupiah", 100]],
+  min_value: ["Average daily value at least (Rp)", ["value", "Rupiah", 1000000000]],
+};
+const describe = (s) => s.mode === "plain" ? s.query
+  : s.rules.map((r) => [RULES[r.type][0], ...RULES[r.type].slice(1).map(([k]) => r[k].toLocaleString())].join(" ")).join(" and ");
+
+async function screeners() {
+  const [list, keys] = await Promise.all([q(sb.from("screeners").select("*").order("created_at")), savedKeys()]);
+  return [el("h1", {}, "Screeners"), button("New screener", () => builder(null, keys), "primary"), el("p"),
+    list.length ? list.map((s) => {
+      const result = el("div", {});
+      const sec = s.last_result;
+      return card(el("h2", {}, s.name), muted(describe(s)),
+        el("label", {}, el("input", { type: "checkbox", checked: s.enabled, onchange: guard(async (e) => {
+          await q(sb.from("screeners").update({ enabled: e.target.checked }).eq("id", s.id));
+        }) }), "Include in daily report"),
+        s.mode === "plain" && !keys.qanvo && el("p", { className: "error" }, "Needs a Qanvo key to run."),
+        muted(s.last_run_at ? `Last run ${new Date(s.last_run_at).toLocaleString()}: ${sec?.error ? "not run, " + sec.error : s.last_count + " matches"}` : "Not run yet"),
+        el("div", { className: "row" },
+          button("Run now", async () => {
+            await api({ action: "run_now", screener_id: s.id });
+            alert("Started. A full scan can take several minutes. Reopen this tab to see the result.");
+          }),
+          sec && !sec.error && button("Results", () => result.replaceChildren(section(sec))),
+          button("Edit", () => builder(s, keys)),
+          button("Duplicate", async () => {
+            await q(sb.from("screeners").insert({ name: (s.name + " copy").slice(0, 80), mode: s.mode, query: s.query, rules: s.rules, enabled: false }));
+            await render();
+          }),
+          button("Delete", async () => {
+            if (confirm(`Delete "${s.name}"?`)) { await q(sb.from("screeners").delete().eq("id", s.id)); await render(); }
+          }, "danger")),
+        result);
+    }) : muted("No screeners yet. Tap New screener to make your first one.")];
+}
+
+function builder(s, keys) {
+  const name = field("Name", { value: s?.name ?? "", maxLength: 80, placeholder: "MACD bullish crossover" });
+  const mode = el("select", {}, el("option", { value: "rules" }, "Choose rules"),
+    (keys.qanvo || s?.mode === "plain") && el("option", { value: "plain" }, "Plain English (Qanvo)"));
+  mode.value = s?.mode ?? "rules";
+  const query = el("textarea", { rows: 3, maxLength: 500, value: s?.query ?? "Indonesia Stock Exchange stocks where the daily MACD line crossed above the signal line today" });
+  const rows = el("div", {}), preview = el("div", {});
+  const conditions = [];
+  function addRule(rule = { type: "macd_bull" }) {
+    const type = el("select", {}, Object.entries(RULES).map(([k, v]) => el("option", { value: k }, v[0])));
+    type.value = rule.type;
+    const params = el("div", { className: "row" });
+    const item = { read: null };
+    const draw = () => {
+      const inputs = RULES[type.value].slice(1).map(([k, label, def]) => [k, field(label, { type: "number", step: "any", min: 0, value: rule[k] ?? def })]);
+      params.replaceChildren(...inputs.map(([, f]) => el("div", { className: "grow" }, f.node)));
+      item.read = () => Object.fromEntries([["type", type.value], ...inputs.map(([k, f]) => {
+        const v = Number(f.input.value);
+        if (!(v > 0) || (["n", "fast", "slow"].includes(k) && (!Number.isInteger(v) || v < 2 || v > 200))) throw new Error("Check the numbers. SMA days must be 2 to 200.");
+        return [k, v];
+      })]);
+    };
+    type.addEventListener("change", () => { rule = {}; draw(); });
+    const node = el("div", {}, el("div", { className: "row" }, el("div", { className: "grow" }, type),
+      button("✕", () => { conditions.splice(conditions.indexOf(item), 1); node.remove(); }, "danger")), params);
+    draw(); conditions.push(item); rows.append(node);
+  }
+  (s?.rules?.length ? s.rules : [undefined]).forEach((r) => addRule(r));
+  const rulesBox = el("div", {}, muted("All conditions must be true. Indonesian stocks, daily candles."), rows,
+    el("div", { className: "row" }, button("Add condition", () => addRule())));
+  const plainBox = el("div", {}, el("label", {}, "Describe the screener", query), el("div", { className: "row" },
+    button("Preview", async () => {
+      preview.replaceChildren(muted("Asking Qanvo… (may use credits)"));
+      try { preview.replaceChildren(qanvoResult(await api({ action: "preview", query: query.value }), true)); }
+      catch (e) { preview.replaceChildren(el("p", { className: "error" }, e.message)); }
+    })), preview);
+  const show = () => { rulesBox.hidden = mode.value !== "rules"; plainBox.hidden = mode.value !== "plain"; };
+  mode.addEventListener("change", show); show();
+  root.replaceChildren(el("h1", {}, s ? "Edit screener" : "New screener"), card(
+    name.node, el("label", {}, "How to build it", mode), rulesBox, plainBox,
+    el("div", { className: "row" },
+      button("Save", async () => {
+        const plain = mode.value === "plain";
+        const row = { name: name.input.value.trim(), mode: mode.value, query: plain ? query.value.trim() : null, rules: plain ? [] : conditions.map((c) => c.read()) };
+        if (!row.name) throw new Error("Give the screener a name.");
+        if (plain ? !row.query : !row.rules.length) throw new Error("Add a condition first.");
+        await q(s ? sb.from("screeners").update(row).eq("id", s.id) : sb.from("screeners").insert(row));
+        await render();
+      }, "primary"),
+      button("Cancel", render))));
+}
+
+// ---------- reports ----------
+function spark(values) {
+  if (!values?.length) return "";
+  const ns = "http://www.w3.org/2000/svg", lo = Math.min(...values), span = Math.max(...values) - lo || 1;
+  const svg = document.createElementNS(ns, "svg"), line = document.createElementNS(ns, "polyline");
+  svg.setAttribute("class", "spark"); svg.setAttribute("viewBox", "0 0 120 34");
+  line.setAttribute("points", values.map((v, i) => `${(i / Math.max(values.length - 1, 1)) * 120},${32 - ((v - lo) / span) * 30}`).join(" "));
+  line.setAttribute("fill", "none"); line.setAttribute("stroke", "currentColor"); line.setAttribute("stroke-width", "1.5");
+  svg.append(line);
+  return svg;
+}
+function section(s) {
+  return el("div", {}, el("h3", {}, `${s.name}: ${s.error ? "not run" : s.matches.length + " matches"}`),
+    s.error ? el("p", { className: "error" }, s.error) : muted(`Screened by ${s.source}. ${s.notes.join(" ")}`),
+    el("table", {}, s.matches.map((m) => el("tr", {},
+      el("td", {}, el("strong", {}, m.symbol.replace(".JK", ""))),
+      el("td", {}, m.close === null ? "no data" : m.close.toLocaleString()),
+      el("td", { className: m.change >= 0 ? "up" : "down" }, m.change === null ? "" : `${m.change > 0 ? "+" : ""}${m.change}%`),
+      el("td", {}, spark(m.spark))))));
+}
+async function reports() {
+  const list = await q(sb.from("reports").select("*").order("trade_date", { ascending: false }).limit(10));
+  const label = { complete: "Complete", partial: "Partly complete", failed: "Failed" };
+  return [el("h1", {}, "Reports"), muted("Last 10 trading days"),
+    list.length ? list.map((r) => {
+      const body = el("div", { hidden: true }, r.summary.map(section));
+      const total = r.summary.reduce((n, s) => n + s.matches.length, 0);
+      return card(el("h2", {}, r.trade_date),
+        muted(`${label[r.status]}. ${r.summary.length} screeners, ${total} matches.`),
+        el("div", { className: "row" },
+          button("Show details", () => { body.hidden = !body.hidden; }),
+          r.pdf_path && button("Download PDF", async () => {
+            const { signedUrl } = await q(sb.storage.from("reports").createSignedUrl(r.pdf_path, 120, { download: true }));
+            location.href = signedUrl;
+          })), body);
+    }) : muted("No reports yet. The first one appears after the next trading day closes.")];
+}
+
+// ---------- settings ----------
+const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+async function enablePush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("On iPad, first use Share → Add to Home Screen, then open the app from that icon.");
+  if (await Notification.requestPermission() !== "granted") throw new Error("Notifications were not allowed.");
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64(C.VAPID_PUBLIC_KEY) })).toJSON();
+  await sb.from("push_subs").delete().eq("endpoint", sub.endpoint);
+  await q(sb.from("push_subs").insert({ endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth }));
+  alert("Notifications are on for this device.");
+}
+async function settings() {
+  const keys = await savedKeys();
+  const email = field("Report and sign-in email", { type: "email", value: user.email });
+  const pass = field("New password", { type: "password", minLength: 8, autocomplete: "new-password" });
+  const toggle = (column, text) => el("label", {}, el("input", { type: "checkbox", checked: profile[column], onchange: guard(async (e) => {
+    await q(sb.from("profiles").update({ [column]: e.target.checked }).eq("id", user.id));
+    profile[column] = e.target.checked;
+  }) }), text);
+  const parts = [el("h1", {}, "Settings"),
+    keyCard("qanvo", "Qanvo API key", QANVO_HELP, keys.qanvo),
+    keyCard("arthara", "Arthara API key", ARTHARA_HELP, keys.arthara),
+    card(el("h2", {}, "Reports"), toggle("email_on", "Email me the PDF"), toggle("push_on", "Send notifications"),
+      el("div", { className: "row" }, button("Turn on notifications on this device", enablePush))),
+    card(el("h2", {}, "Account"), email.node, el("div", { className: "row" }, button("Change email", async () => {
+      await q(sb.auth.updateUser({ email: email.input.value.trim() }, { emailRedirectTo: location.origin + location.pathname }));
+      alert("Check your email to confirm the change.");
+    })), pass.node, el("div", { className: "row" },
+      button("Change password", async () => { await q(sb.auth.updateUser({ password: pass.input.value })); pass.input.value = ""; alert("Password changed."); }),
+      button("Sign out", () => sb.auth.signOut())))];
+  if (profile.is_admin) {
+    const invites = await q(sb.from("invites").select("*").is("used_by", null).order("created_at"));
+    parts.push(card(el("h2", {}, "Invite codes"), muted("Each code registers one person."),
+      el("table", {}, invites.map((i) => el("tr", {}, el("td", {}, el("strong", {}, i.code)),
+        el("td", {}, button("Cancel", async () => { await q(sb.from("invites").delete().eq("code", i.code)); await render(); }, "danger"))))),
+      el("div", { className: "row" }, button("Create invite code", async () => {
+        await q(sb.from("invites").insert({ created_by: user.id })); await render();
+      }, "primary"))));
+  }
+  return parts;
+}
+
+// ---------- shell ----------
+async function render() {
+  if (!profile.onboarded) return onboarding();
+  const views = { screeners, reports, settings };
+  const wanted = tab;
+  const content = await views[wanted]();
+  if (wanted !== tab) return;
+  root.replaceChildren(...content.flat(), el("nav", {}, ["screeners", "reports", "settings"].map((t) =>
+    el("button", { "aria-current": t === tab ? "page" : "false", onclick: guard(async () => { tab = t; await render(); }) }, t[0].toUpperCase() + t.slice(1)))));
+}
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  user = session?.user ?? null;
+  if (!user) return authScreen();
+  profile = await q(sb.from("profiles").select("*").eq("id", user.id).single());
+  await render();
+}
+let recovering = false;
+sb.auth.onAuthStateChange((event, session) => {
+  // deferred: Supabase calls must not run inside this callback
+  setTimeout(() => {
+    if (event === "PASSWORD_RECOVERY") { recovering = true; user = session.user; newPasswordScreen(); }
+    else if (event === "SIGNED_OUT") { user = profile = null; tab = "screeners"; authScreen(); }
+    else if (event === "SIGNED_IN" && !recovering && session.user.id !== user?.id) start().catch((e) => alert(e.message));
+  }, 0);
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+start().catch((e) => { root.textContent = "Couldn't load: " + e.message; });

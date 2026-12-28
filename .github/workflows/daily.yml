@@ -1,0 +1,35 @@
+name: Daily scan
+on:
+  schedule:
+    - cron: "17 10 * * 1-5"   # 17:17 Jakarta
+    - cron: "17 12 * * 1-5"   # 19:17 retry, skips users who already have a report
+  workflow_dispatch:
+    inputs:
+      user_id: { description: "Run now: user", required: false }
+      screener_id: { description: "Run now: screener", required: false }
+permissions:
+  contents: read
+  actions: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r worker/requirements.txt
+      - run: python worker/scan.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          ENC_KEY: ${{ secrets.ENC_KEY }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          RUN_USER_ID: ${{ inputs.user_id }}
+          RUN_SCREENER_ID: ${{ inputs.screener_id }}
+      - name: Keep the schedule switched on
+        if: github.event_name == 'schedule'
+        run: gh workflow enable daily.yml -R "$GITHUB_REPOSITORY"
+        env: { GH_TOKEN: "${{ github.token }}" }

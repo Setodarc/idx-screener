@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Make keys</title>
+<link rel="stylesheet" href="styles.css">
+<main><h1>Make your secret keys</h1>
+<p>They are created on this device and sent nowhere. Copy them now; they change every time you reload.</p>
+<pre id="out">Working…</pre></main>
+<script>
+const b64 = (u) => btoa(String.fromCharCode(...new Uint8Array(u)));
+const url = (u) => b64(u).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+(async () => {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const pub = await crypto.subtle.exportKey("raw", pair.publicKey);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  document.getElementById("out").textContent =
+    "ENC_KEY\n" + b64(crypto.getRandomValues(new Uint8Array(32))) +
+    "\n\nVAPID_PUBLIC_KEY\n" + url(pub) + "\n\nVAPID_PRIVATE_KEY\n" + jwk.d;
+})();
+</script>
