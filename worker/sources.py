@@ -69,7 +69,7 @@ def parse_qanvo(structured, texts, query):
 
     def walk(v, name=""):
         if isinstance(v, list):
-            hits = [r for r in v if isinstance(r, dict) and (r.get("symbol") or r.get("ticker"))]
+            hits = [r for r in (_lower(x) for x in v if isinstance(x, dict)) if _ticker(r)]
             if hits and len(hits) > len(state["rows"] or []):
                 state["rows"] = hits
             if not v and state["rows"] is None and re.fullmatch("results|rows|matches|stocks|data", name, re.I):
@@ -77,12 +77,17 @@ def parse_qanvo(structured, texts, query):
             for x in v:
                 walk(x)
         elif isinstance(v, dict):
+            cols = v.get("columns")
+            cols = [str(c.get("name") if isinstance(c, dict) else c) for c in cols] if isinstance(cols, list) else None
             for k, x in v.items():
-                if re.fullmatch("total|total_count|totalcount|total_results|match_count", k, re.I) and isinstance(x, int):
+                if re.fullmatch("total|total_?count|total_?results|total_?matches|match_?count|row_?count", k, re.I) and isinstance(x, int):
                     state["total"] = max(state["total"], x)
-                if k.lower() in ("has_more", "truncated") and x is True:
+                if re.fullmatch("has_?more|truncated|is_?truncated", k, re.I) and x is True:
                     state["more"] = True
-                walk(x, k)
+                if cols and k != "columns" and isinstance(x, list) and x and all(isinstance(r, list) for r in x):
+                    walk([dict(zip(cols, r)) for r in x], k)  # table form
+                else:
+                    walk(x, k)
 
     for root in roots:
         walk(root)
@@ -91,14 +96,27 @@ def parse_qanvo(structured, texts, query):
     indo = re.search(r"indonesia|\bidx\b|ihsg|jakarta", query, re.I)
     out = []
     for r in state["rows"]:
-        s = str(r.get("symbol") or r.get("ticker")).upper().strip()
+        s = _ticker(r).upper().strip()
         exchange = str(r.get("exchange") or r.get("mic") or "")
-        if s.endswith(".JKT") or s.startswith("IDX:"):
-            s = s.removeprefix("IDX:").removesuffix(".JKT") + ".JK"
+        idx = re.match("(X?IDX):", s) or re.search(r"\.(JKT|ID)$", s)
+        if idx:
+            s = re.sub(r"^X?IDX:|\.(JKT|ID)$", "", s) + ".JK"
         elif re.fullmatch("[A-Z]{4}", s) and (re.search("IDX|JK|Jakarta|Indonesia", exchange, re.I) or (indo and not exchange)):
             s += ".JK"
         out.append(s)
     return list(dict.fromkeys(out)), state["more"] or state["total"] > len(state["rows"])
+
+
+TICKER_KEYS = ("symbol", "ticker", "displaysymbol", "displayticker", "tickersymbol", "code")
+
+
+def _lower(row):
+    return {k.lower().replace("_", ""): v for k, v in row.items()}
+
+
+def _ticker(row):
+    keys = list(TICKER_KEYS) + [k for k in row if "ticker" in k or "symbol" in k]
+    return next((row[k] for k in keys if isinstance(row.get(k), str) and row[k]), "")
 
 
 # ---------- Arthara (Indonesia only; one instance per user, never shared) ----------

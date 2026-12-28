@@ -64,21 +64,44 @@ async function qanvo(key: string, query: string) {
   return parseQanvo(result.structuredContent, texts);
 }
 
+const TICKER_KEYS = ["symbol", "ticker", "displaysymbol", "displayticker", "tickersymbol", "code"];
+const lower = (r: any) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.toLowerCase().replace(/_/g, ""), v]));
+const tickerOf = (r: any): string => {
+  const key = TICKER_KEYS.find((k) => typeof r[k] === "string" && r[k]) ??
+    Object.keys(r).find((k) => /ticker|symbol/.test(k) && typeof r[k] === "string" && r[k]);
+  return key ? r[key] : "";
+};
+
+// A short outline of the answer: the column names and the first row of each list.
+function outline(v: any, depth = 0): any {
+  if (Array.isArray(v)) return v.length ? { count: v.length, first: outline(v[0], depth + 1) } : [];
+  if (v && typeof v === "object") {
+    return Object.fromEntries(Object.entries(v)
+      .filter(([k]) => !["interpretation", "criteria", "summary"].includes(k))
+      .map(([k, x]) => [k, k === "columns" && Array.isArray(x) ? x.map((c: any) => c?.name ?? c) : depth > 3 ? "…" : outline(x, depth + 1)]));
+  }
+  return typeof v === "string" ? v.slice(0, 40) : v;
+}
+
 function parseQanvo(structured: unknown, texts: string[]) {
   const roots: any[] = structured ? [structured] : [];
   for (const t of texts) { try { roots.push(JSON.parse(t)); } catch { /* plain text */ } }
   let rows: any[] | null = null, total = 0, more = false;
   const walk = (v: any, name = "") => {
     if (Array.isArray(v)) {
-      const hits = v.filter((r) => r && typeof r === "object" && (r.symbol || r.ticker));
+      const hits = v.filter((r) => r && typeof r === "object" && !Array.isArray(r)).map(lower).filter(tickerOf);
       if (hits.length && hits.length > (rows?.length ?? 0)) rows = hits;
       if (!v.length && !rows && /^(results|rows|matches|stocks|data)$/i.test(name)) rows = [];
       v.forEach((x) => walk(x));
     } else if (v && typeof v === "object") {
-      for (const [k, x] of Object.entries(v)) {
-        if (/^(total|total_count|totalcount|total_results|match_count)$/i.test(k) && typeof x === "number") total = Math.max(total, x);
-        if (/^(has_more|truncated)$/i.test(k) && x === true) more = true;
-        walk(x, k);
+      // table form: column names once, then each row as a plain list
+      const cols = Array.isArray(v.columns) ? v.columns.map((c: any) => String(c?.name ?? c)) : null;
+      for (const [k, x] of Object.entries<any>(v)) {
+        if (/^(total|total_?count|total_?results|total_?matches|match_?count|row_?count)$/i.test(k) && typeof x === "number") total = Math.max(total, x);
+        if (/^(has_?more|truncated|is_?truncated)$/i.test(k) && x === true) more = true;
+        if (cols && k !== "columns" && Array.isArray(x) && x.length && x.every(Array.isArray)) {
+          walk(x.map((row: any[]) => Object.fromEntries(cols.map((c: string, i: number) => [c, row[i]]))), k);
+        } else walk(x, k);
       }
     }
   };
@@ -86,10 +109,10 @@ function parseQanvo(structured: unknown, texts: string[]) {
   const found = rows as any[] | null;
   return {
     understood: found !== null,
-    symbols: (found ?? []).map((r) => String(r.symbol ?? r.ticker)),
+    symbols: (found ?? []).map(tickerOf),
     total: total || null,
     incomplete: more || total > (found?.length ?? 0),
-    raw: (texts.join("\n") || JSON.stringify(structured ?? {})).slice(0, 1500),
+    raw: (roots.length ? JSON.stringify(outline(roots[0])) : texts.join("\n")).slice(0, 4000),
   };
 }
 
@@ -137,7 +160,7 @@ Deno.serve(async (req) => {
       const key = await stored(provider);
       if (!key) return reply({ error: "No key saved yet." }, 400);
       return reply(provider === "arthara" ? await testArthara(key) : await qanvo(key,
-        "Indonesia Stock Exchange stocks where the daily MACD line crossed above the signal line today"));
+        "Indonesia Stock Exchange stocks where the daily MACD line crossed above the signal line today, include micro caps"));
     }
     if (body.action === "preview") {
       const key = await stored("qanvo");

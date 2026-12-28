@@ -67,4 +67,4 @@ def sentence(rules):
         "min_price": lambda r: f"price is at least {r['value']} rupiah",
         "min_value": lambda r: f"20-day average traded value is at least {r['value']} rupiah",
     }
-    return "Indonesia Stock Exchange stocks where " + " and ".join(words[r["type"]](r) for r in rules)
+    return "Indonesia Stock Exchange stocks where " + " and ".join(words[r["type"]](r) for r in rules) + ", include micro caps"
