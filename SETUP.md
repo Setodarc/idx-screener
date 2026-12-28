@@ -11,11 +11,11 @@ Never paste secrets into chat or into a file in the repository.
 
 ## 2. Supabase
 1. New project (region: Singapore).
-2. SQL Editor > paste all of `supabase/schema.sql` > Run. **Copy the invite code it shows.**
+2. SQL Editor > paste all of `supabase/schema.sql` > Run.
 3. Authentication > URL Configuration: set Site URL and Redirect URL to your web address.
 4. Authentication > Emails > SMTP Settings: host `smtp.gmail.com`, port `465`, your Gmail,
    and a Google **App Password** (Google Account > Security; needs 2-Step Verification).
-   Without this, sign-up emails will not reach invited people.
+   Without this, sign-up emails will not reach new users.
 5. Project Settings > API Keys: note the Project URL, the **publishable** key and the **secret** key.
 
 ## 3. Keys
@@ -38,7 +38,7 @@ GitHub repository > Settings > Secrets and variables > Actions, add:
 `VAPID_PRIVATE_KEY`.
 
 ## 6. First use
-1. Open the web address, tap **I have an invite code**, register, confirm by email, sign in.
+1. Open the web address, tap **Create an account**, register, confirm by email, sign in.
 2. Add your Qanvo key and tap **Test**. This is the connection test: it should show IDX stocks
    and must not say "This is NOT the full list".
 3. Share > Add to Home Screen. Open from the icon, then Settings > Turn on notifications.

@@ -48,7 +48,6 @@ async function api(body) {
 function authScreen(mode = "signin") {
   const email = field("Email", { type: "email", autocomplete: "email", required: true });
   const pass = field("Password (at least 8 characters)", { type: "password", minLength: 8, required: true, autocomplete: mode === "register" ? "new-password" : "current-password" });
-  const code = field("Invite code", { required: true, autocapitalize: "characters" });
   const msg = el("p", { role: "status" });
   const submit = guard(async (e) => {
     e.preventDefault();
@@ -57,22 +56,22 @@ function authScreen(mode = "signin") {
     const redirect = location.origin + location.pathname;
     let error;
     if (mode === "signin") ({ error } = await sb.auth.signInWithPassword(creds));
-    if (mode === "register") ({ error } = await sb.auth.signUp({ ...creds, options: { emailRedirectTo: redirect, data: { invite_code: code.input.value.trim() } } }));
+    if (mode === "register") ({ error } = await sb.auth.signUp({ ...creds, options: { emailRedirectTo: redirect } }));
     if (mode === "forgot") ({ error } = await sb.auth.resetPasswordForEmail(creds.email, { redirectTo: redirect }));
     if (error) {
       msg.className = "error";
-      msg.textContent = /database error/i.test(error.message) ? "That invite code is wrong or already used." : error.message;
+      msg.textContent = error.message;
     } else if (mode === "register") msg.textContent = "Check your email and open the confirmation link, then sign in here.";
     else if (mode === "forgot") msg.textContent = "If that email has an account, a reset link is on its way.";
   });
   const title = { signin: "Sign in", register: "Register", forgot: "Reset password" }[mode];
   root.replaceChildren(el("h1", {}, "Stock Screener"), card(
     el("form", { onsubmit: submit },
-      el("h2", {}, title), email.node, mode !== "forgot" && pass.node, mode === "register" && code.node,
+      el("h2", {}, title), email.node, mode !== "forgot" && pass.node,
       el("div", { className: "row" }, el("button", { className: "primary" }, title)), msg),
     el("div", { className: "row" },
       mode !== "signin" && button("Back to sign in", () => authScreen("signin"), "link"),
-      mode === "signin" && button("I have an invite code", () => authScreen("register"), "link"),
+      mode === "signin" && button("Create an account", () => authScreen("register"), "link"),
       mode === "signin" && button("Forgot password?", () => authScreen("forgot"), "link"))));
 }
 
@@ -295,15 +294,6 @@ async function settings() {
     })), pass.node, el("div", { className: "row" },
       button("Change password", async () => { await q(sb.auth.updateUser({ password: pass.input.value })); pass.input.value = ""; alert("Password changed."); }),
       button("Sign out", () => sb.auth.signOut())))];
-  if (profile.is_admin) {
-    const invites = await q(sb.from("invites").select("*").is("used_by", null).order("created_at"));
-    parts.push(card(el("h2", {}, "Invite codes"), muted("Each code registers one person."),
-      el("table", {}, invites.map((i) => el("tr", {}, el("td", {}, el("strong", {}, i.code)),
-        el("td", {}, button("Cancel", async () => { await q(sb.from("invites").delete().eq("code", i.code)); await render(); }, "danger"))))),
-      el("div", { className: "row" }, button("Create invite code", async () => {
-        await q(sb.from("invites").insert({ created_by: user.id })); await render();
-      }, "primary"))));
-  }
   return parts;
 }
 
