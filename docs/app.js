@@ -185,7 +185,14 @@ setInterval(async () => {
 
 // ---------- screeners ----------
 const RULES = {
+  sma_above_sma: ["SMA higher than SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
+  sma_below_sma: ["SMA lower than SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
+  ema_above_ema: ["EMA higher than EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
+  ema_below_ema: ["EMA lower than EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
+  price_above_sma: ["Price higher than SMA", ["n", "Days", 20]], price_below_sma: ["Price lower than SMA", ["n", "Days", 20]],
   macd_bull: ["MACD crosses above signal"], macd_bear: ["MACD crosses below signal"],
+  macd_above_signal: ["MACD higher than signal"], macd_below_signal: ["MACD lower than signal"], macd_above_zero: ["MACD higher than zero"],
+  change_up: ["Today up more than (%)", ["value", "Percent", 3]], change_down: ["Today down more than (%)", ["value", "Percent", 3]],
   price_cross_above_sma: ["Price crosses above SMA", ["n", "Days", 20]],
   price_cross_below_sma: ["Price crosses below SMA", ["n", "Days", 20]],
   sma_golden_cross: ["Fast SMA crosses above slow SMA", ["fast", "Fast days", 20], ["slow", "Slow days", 50]],
