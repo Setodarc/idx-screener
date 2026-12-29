@@ -44,17 +44,46 @@ async function api(body) {
   return data;
 }
 
+// ---------- automatic sign-out ----------
+// The time of the last tap, key or scroll is stored, so closing the app doesn't reset the clock.
+const IDLE_MS = 20 * 60 * 1000, SEEN = "lastActive";
+let idleNotice = false;
+let loadedAt = Date.now();
+const seen = {
+  get: () => { try { return Number(localStorage.getItem(SEEN)) || loadedAt; } catch { return loadedAt; } },
+  set: () => { loadedAt = Date.now(); try { localStorage.setItem(SEEN, loadedAt); } catch {} },
+  clear: () => { loadedAt = Date.now(); try { localStorage.removeItem(SEEN); } catch {} },
+};
+async function expireIfIdle() {
+  if (!user || Date.now() - seen.get() < IDLE_MS) return false;
+  idleNotice = true;
+  user = profile = null;
+  tab = "screeners";
+  await sb.auth.signOut({ scope: "local" }); // this device only
+  seen.clear();
+  authScreen();
+  return true;
+}
+async function activity() {
+  if (user && !(await expireIfIdle())) seen.set();
+}
+for (const type of ["pointerdown", "keydown", "scroll", "touchmove"]) addEventListener(type, activity, { capture: true, passive: true });
+setInterval(expireIfIdle, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) expireIfIdle(); });
+
 // ---------- sign in / register ----------
 function authScreen(mode = "signin") {
   const email = field("Email", { type: "email", autocomplete: "email", required: true });
   const pass = field("Password (at least 8 characters)", { type: "password", minLength: 8, required: true, autocomplete: mode === "register" ? "new-password" : "current-password" });
-  const msg = el("p", { role: "status" });
+  const msg = el("p", { role: "status" }, idleNotice ? "You were signed out after 20 minutes of inactivity." : "");
+  idleNotice = false;
   const submit = guard(async (e) => {
     e.preventDefault();
     msg.className = ""; msg.textContent = "";
     const creds = { email: email.input.value.trim(), password: pass.input.value };
     const redirect = location.origin + location.pathname;
     let error;
+    seen.clear(); // a new sign-in starts a new 20 minutes
     if (mode === "signin") ({ error } = await sb.auth.signInWithPassword(creds));
     if (mode === "register") ({ error } = await sb.auth.signUp({ ...creds, options: { emailRedirectTo: redirect } }));
     if (mode === "forgot") ({ error } = await sb.auth.resetPasswordForEmail(creds.email, { redirectTo: redirect }));
@@ -311,6 +340,8 @@ async function start() {
   const { data: { session } } = await sb.auth.getSession();
   user = session?.user ?? null;
   if (!user) return authScreen();
+  if (await expireIfIdle()) return;
+  seen.set();
   profile = await q(sb.from("profiles").select("*").eq("id", user.id).single());
   await render();
 }
@@ -319,7 +350,7 @@ sb.auth.onAuthStateChange((event, session) => {
   // deferred: Supabase calls must not run inside this callback
   setTimeout(() => {
     if (event === "PASSWORD_RECOVERY") { recovering = true; user = session.user; newPasswordScreen(); }
-    else if (event === "SIGNED_OUT") { user = profile = null; tab = "screeners"; authScreen(); }
+    else if (event === "SIGNED_OUT" && user) { user = profile = null; tab = "screeners"; seen.clear(); authScreen(); }
     else if (event === "SIGNED_IN" && !recovering && session.user.id !== user?.id) start().catch((e) => alert(e.message));
   }, 0);
 });
