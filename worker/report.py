@@ -63,11 +63,16 @@ def chart(symbol, full, a=None):
     colors = ["#15803d" if c >= o else "#b91c1c" for o, c in zip(df["open"], df["close"])]
     price.vlines(x, df["low"], df["high"], color=colors, linewidth=0.8)
     price.vlines(x, df[["open", "close"]].min(axis=1), df[["open", "close"]].max(axis=1), color=colors, linewidth=4)
-    for n in (20, 50):
-        price.plot(x, sma(full["close"], n).tail(90).values, linewidth=1, label=f"SMA {n}")
-    price.legend(loc="upper left", frameon=False)
+    for n, color in ((10, "#22c55e"), (20, "#ef4444"), (50, "#2563eb")):
+        price.plot(x, sma(full["close"], n).tail(90).values, color=color, linewidth=1.3, label=f"SMA {n}")
+    low, high = price.get_ylim()
+    price.set_ylim(low, high + (high - low) * 0.12)  # room for the legend
+    price.legend(loc="upper left", frameon=False, ncol=3, fontsize=8)
     price.set_title(f"{symbol}  daily  (to {df.index[-1]:%d %b %Y})", loc="left")
     vol.bar(x, df["volume"], color=colors); vol.set_ylabel("Volume")
+    vol.plot(x, sma(full["volume"], 20).tail(90).values, color="#111827", linewidth=1.2, label="Average volume (20 days)")
+    vol.set_ylim(0, vol.get_ylim()[1] * 1.35)  # room for the legend
+    vol.legend(loc="upper left", frameon=False, fontsize=8)
     m.plot(x, line.tail(90).values, label="MACD"); m.plot(x, signal.tail(90).values, label="Signal")
     m.axhline(0, color="#999", linewidth=0.6); m.legend(loc="upper left", frameon=False)
     ticks = list(range(0, len(df), 15))
@@ -75,7 +80,7 @@ def chart(symbol, full, a=None):
     if not a:
         fig.tight_layout()
         return fig
-    marks = [(x, "#15803d", "-", "S") for x in a["support"]] + [(x, "#b91c1c", "-", "R") for x in a["resistance"]]
+    marks = [(x, "#15803d", "--", "S") for x in a["support"]] + [(x, "#b91c1c", "--", "R") for x in a["resistance"]]
     marks += [(x, "#7c3aed", ":", f"Fib {p}") for p, x in a["fib"]["levels"].items()]
     for value, color, style, label in marks:
         price.axhline(value, color=color, linestyle=style, linewidth=0.8)
