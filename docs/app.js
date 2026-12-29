@@ -326,25 +326,35 @@ function spark(values) {
   return svg;
 }
 const DISCLAIMER = "Signals are automatic results of fixed technical rules, for information and education only. Not investment advice, a recommendation or an offer to buy or sell, and not from a licensed investment adviser. Do your own research; all decisions and losses are yours. Bukan ajakan membeli atau menjual efek (DYOR).";
-function analysisRow(a) {
+function analysisRows(m) {
+  const a = m.analysis;
   const list = (xs) => xs.map((x) => x.toLocaleString()).join(", ") || "none";
-  return el("tr", {}, el("td", { colSpan: 4 }, el("details", {},
-    el("summary", { className: `signal ${a.call.toLowerCase()}` }, `Signal: ${a.call} · Analysis`),
+  const detail = el("tr", { hidden: true }, el("td", { colSpan: 4 },
     el("p", {}, a.text),
     muted(`Support: ${list(a.support)} · Resistance: ${list(a.resistance)}`),
     muted(`Fibonacci (${a.fib.swing} swing ${a.fib.low.toLocaleString()} to ${a.fib.high.toLocaleString()}): ` +
       Object.entries(a.fib.levels).map(([p, v]) => `${p} = ${v.toLocaleString()}`).join(", ")),
-    muted(`Prices to ${a.as_of}.`))));
+    muted(`Prices to ${a.as_of}.`)));
+  const toggle = el("button", { type: "button", className: `signal ${a.call.toLowerCase()}`, onclick: () => {
+    detail.hidden = !detail.hidden;
+    toggle.setAttribute("aria-expanded", String(!detail.hidden));
+  } }, `${a.call} · Analysis`);
+  toggle.setAttribute("aria-expanded", "false");
+  return { toggle, detail };
 }
 function section(s) {
   return el("div", {}, el("h3", {}, `${s.name}: ${s.error ? "not run" : s.matches.length + " matches"}`),
     s.error ? el("p", { className: "error" }, s.error) : muted(`Screened by ${s.source}. ${s.notes.join(" ")}`),
     s.matches.some((m) => m.analysis) && el("p", { className: "muted" }, DISCLAIMER),
-    el("table", {}, s.matches.flatMap((m) => [el("tr", {},
-      el("td", {}, el("strong", {}, m.symbol.replace(".JK", ""))),
+    el("table", {}, s.matches.flatMap((m) => {
+      const extra = m.analysis && analysisRows(m);
+      const row = el("tr", {},
+        el("td", {}, el("div", { className: "name" }, el("strong", {}, m.symbol.replace(".JK", "")), extra && extra.toggle)),
       el("td", {}, m.close === null ? "no data" : m.close.toLocaleString()),
       el("td", { className: m.change >= 0 ? "up" : "down" }, m.change === null ? "" : `${m.change > 0 ? "+" : ""}${m.change}%`),
-      el("td", {}, spark(m.spark))), m.analysis && analysisRow(m.analysis)])));
+      el("td", {}, spark(m.spark)));
+      return extra ? [row, extra.detail] : [row];
+    })));
 }
 async function results() {
   const list = await q(sb.from("screeners").select("*").order("last_run_at", { ascending: false, nullsFirst: false }));
