@@ -149,7 +149,7 @@ function checkRules(out: any) {
 }
 
 async function gemini(key: string, text: string) {
-  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent", {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent", {
     method: "POST", signal: AbortSignal.timeout(60000),
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify({
