@@ -58,7 +58,7 @@ def qanvo_query(key, query):
 
 
 def parse_qanvo(structured, texts, query):
-    """Returns (yahoo-style symbols, incomplete). Raises rather than report a false 'no matches'."""
+    """Returns (yahoo-style symbols, incomplete, info). Raises rather than report a false 'no matches'."""
     roots = [structured] if structured else []
     for t in texts:
         try:
@@ -104,7 +104,13 @@ def parse_qanvo(structured, texts, query):
         elif re.fullmatch("[A-Z]{4}", s) and (re.search("IDX|JK|Jakarta|Indonesia", exchange, re.I) or (indo and not exchange)):
             s += ".JK"
         out.append(s)
-    return list(dict.fromkeys(out)), state["more"] or state["total"] > len(state["rows"])
+    info = {"as_of": None, "credits": None}  # price date and credits left, if Qanvo says
+    for root in roots:
+        if isinstance(root, dict):
+            info["as_of"] = info["as_of"] or str((root.get("asOf") or {}).get("prices") or "")[:10] or None
+            left = (root.get("usage") or {}).get("remaining")
+            info["credits"] = left if isinstance(left, int) else info["credits"]
+    return list(dict.fromkeys(out)), state["more"] or state["total"] > len(state["rows"]), info
 
 
 TICKER_KEYS = ("symbol", "ticker", "displaysymbol", "displayticker", "tickersymbol", "code")

@@ -58,7 +58,18 @@ def run_screener(s, keys, arthara, yahoo, day):
     if "qanvo" in keys:
         try:
             query = s["query"] if s["mode"] == "plain" else indicators.sentence(s["rules"])
-            symbols, incomplete = qanvo_query(keys["qanvo"], query)
+            symbols, incomplete, info = qanvo_query(keys["qanvo"], query)
+            stale = day is not None and info["as_of"] != str(day)
+            dated = f"Qanvo's prices are from {info['as_of']}" if info["as_of"] else "Qanvo didn't give a price date"
+            if info["credits"] is not None:
+                out["notes"].append(f"Qanvo credits left: {info['credits']}.")
+            if stale and s["mode"] == "rules":
+                raise SourceError(dated)  # use a source that has today's prices
+            if stale:
+                out["notes"].append(f"WARNING: {dated}, so these may not be matches for {day}.")
+                out["partial"] = True
+            elif day is None:
+                out["notes"].append(dated + ".")
             out.update(source="Qanvo", symbols=symbols)
             if incomplete:
                 out["notes"].append("Qanvo did not return the full list.")
@@ -196,7 +207,8 @@ def daily_report(db, profile, day, yahoo):
                 email = db.call("GET", f"/auth/v1/admin/users/{uid}").json()["email"]
                 text = headline + ".\n\n" + "\n".join(
                     f"{s['name']}: " + (f"NOT RUN ({s['error']})" if s["error"] else
-                                        ", ".join(m["symbol"] for m in s["matches"]) or "no matches") for s in sections)
+                                        ", ".join(m["symbol"] for m in s["matches"]) or "no matches")
+                    + "".join(f"\n  {n}" for n in s["notes"] if n.startswith("WARNING")) for s in sections)
                 send_email(email, f"Screener report {day}: {headline}", text, pdf)
             except Exception as e:
                 print(f"an email failed: {type(e).__name__}")
