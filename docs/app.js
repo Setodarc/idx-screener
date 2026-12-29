@@ -195,14 +195,25 @@ const RULES = {
   change_up: ["Today up more than (%)", ["value", "Percent", 3]], change_down: ["Today down more than (%)", ["value", "Percent", 3]],
   price_cross_above_sma: ["Price crosses above SMA", ["n", "Days", 20]],
   price_cross_below_sma: ["Price crosses below SMA", ["n", "Days", 20]],
-  sma_golden_cross: ["Fast SMA crosses above slow SMA", ["fast", "Fast days", 20], ["slow", "Slow days", 50]],
+  sma_golden_cross: ["SMA crosses up over SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
+  sma_cross_below: ["SMA crosses down under SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
+  ema_cross_above: ["EMA crosses up over EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
+  ema_cross_below: ["EMA crosses down under EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
+  macd_zero_up: ["MACD crosses up over zero"], macd_zero_down: ["MACD crosses down under zero"],
+  rsi_cross_above: ["RSI (14) crosses up over", ["value", "Level", 30]],
+  rsi_cross_below: ["RSI (14) crosses down under", ["value", "Level", 70]],
   rsi_below: ["RSI (14) below", ["value", "Level", 30]], rsi_above: ["RSI (14) above", ["value", "Level", 70]],
   volume_spike: ["Volume above 20-day average", ["value", "Times", 2]],
   min_price: ["Price at least (Rp)", ["value", "Rupiah", 100]],
   min_value: ["Average daily value at least (Rp)", ["value", "Rupiah", 1000000000]],
 };
+const EVENTS = new Set(["macd_bull", "macd_bear", "macd_zero_up", "macd_zero_down", "price_cross_above_sma", "price_cross_below_sma",
+  "sma_golden_cross", "sma_cross_below", "ema_cross_above", "ema_cross_below", "rsi_cross_above", "rsi_cross_below",
+  "volume_spike", "change_up", "change_down"]);
+const PERIODS = { 1: "Today", 3: "Last 3 trading days", 5: "Last week (5 trading days)", 10: "Last 2 weeks (10 trading days)" };
 const describe = (s) => s.mode === "plain" ? s.query
-  : s.rules.map((r) => [RULES[r.type][0], ...RULES[r.type].slice(1).map(([k]) => r[k].toLocaleString())].join(" ")).join(" and ");
+  : s.rules.map((r) => [RULES[r.type][0], ...RULES[r.type].slice(1).map(([k]) => r[k].toLocaleString()),
+    r.within > 1 ? `(${PERIODS[r.within].toLowerCase()})` : ""].join(" ").trim()).join(" and ");
 
 async function screeners() {
   const [list, keys] = await Promise.all([q(sb.from("screeners").select("*").order("created_at")), savedKeys()]);
@@ -243,8 +254,14 @@ function builder(s, keys) {
     const item = { read: null };
     const draw = () => {
       const inputs = RULES[type.value].slice(1).map(([k, label, def]) => [k, field(label, { type: "number", step: "any", min: 0, value: rule[k] ?? def })]);
-      params.replaceChildren(...inputs.map(([, f]) => el("div", { className: "grow" }, f.node)));
-      item.read = () => Object.fromEntries([["type", type.value], ...inputs.map(([k, f]) => {
+      let when = null;
+      if (EVENTS.has(type.value)) {
+        when = el("select", {}, Object.entries(PERIODS).map(([k, v]) => el("option", { value: k }, v)));
+        when.value = String(rule.within ?? 1);
+      }
+      params.replaceChildren(...inputs.map(([, f]) => el("div", { className: "grow" }, f.node)),
+        ...(when ? [el("div", { className: "grow" }, el("label", {}, "When", when))] : []));
+      item.read = () => Object.fromEntries([["type", type.value], ...(when ? [["within", Number(when.value)]] : []), ...inputs.map(([k, f]) => {
         const v = Number(f.input.value);
         if (!(v > 0) || (["n", "fast", "slow"].includes(k) && (!Number.isInteger(v) || v < 2 || v > 200))) throw new Error("Check the numbers. SMA days must be 2 to 200.");
         return [k, v];

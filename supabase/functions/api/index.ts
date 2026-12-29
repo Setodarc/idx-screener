@@ -118,6 +118,8 @@ function parseQanvo(structured: unknown, texts: string[]) {
 
 // ---- Gemini: turns a sentence into the app's own rules (once, when building) ----
 const PARAMS: Record<string, string[]> = {
+  sma_cross_below: ["fast", "slow"], ema_cross_above: ["fast", "slow"], ema_cross_below: ["fast", "slow"],
+  macd_zero_up: [], macd_zero_down: [], rsi_cross_above: ["value"], rsi_cross_below: ["value"],
   macd_bull: [], macd_bear: [], price_cross_above_sma: ["n"], price_cross_below_sma: ["n"],
   sma_golden_cross: ["fast", "slow"], rsi_below: ["value"], rsi_above: ["value"],
   volume_spike: ["value"], min_price: ["value"], min_value: ["value"],
@@ -127,6 +129,9 @@ const PARAMS: Record<string, string[]> = {
   macd_above_signal: [], macd_below_signal: [], macd_above_zero: [],
   change_up: ["value"], change_down: ["value"],
 };
+const EVENTS = new Set(["macd_bull", "macd_bear", "macd_zero_up", "macd_zero_down", "price_cross_above_sma", "price_cross_below_sma",
+  "sma_golden_cross", "sma_cross_below", "ema_cross_above", "ema_cross_below", "rsi_cross_above", "rsi_cross_below",
+  "volume_spike", "change_up", "change_down"]);
 const INSTRUCTIONS = `Convert a stock screener description (any language) into JSON {"rules":[...],"unsupported":[...]}.
 Every rule is an object with a "type" key and its numbers as further keys. Example:
 {"rules":[{"type":"sma_above_sma","fast":10,"slow":20},{"type":"macd_bull"}],"unsupported":[]}
@@ -140,7 +145,11 @@ macd_above_signal, macd_below_signal, macd_above_zero: today's MACD state.
 change_up {value}, change_down {value}: close up or down more than value percent from the previous close.
 macd_bull: MACD line (12,26,9) crosses above signal today. macd_bear: crosses below.
 price_cross_above_sma {n}: close crosses above the n-day SMA today. price_cross_below_sma {n}: crosses below.
-sma_golden_cross {fast,slow}: fast SMA crosses above slow SMA today.
+sma_golden_cross {fast,slow}: the fast SMA crosses up over the slow SMA. sma_cross_below {fast,slow}: crosses down under it.
+ema_cross_above {fast,slow}, ema_cross_below {fast,slow}: the same for EMA.
+macd_zero_up, macd_zero_down: MACD line crosses zero. rsi_cross_above {value}, rsi_cross_below {value}: RSI crosses a level.
+Cross, volume_spike and change types also take "within": 1 (today, the default), 3 (last 3 days),
+5 (last week or last 7 days) or 10 (last 2 weeks). Any other period, or a period on any other type, is unsupported.
 rsi_below {value}, rsi_above {value}: 14-day RSI today.
 volume_spike {value}: today's volume above value times the previous 20-day average.
 min_price {value}: close at least value rupiah. min_value {value}: 20-day average traded value at least value rupiah.
@@ -156,7 +165,11 @@ function checkRules(out: any) {
     const need = Object.hasOwn(PARAMS, r?.type) ? PARAMS[r.type] : null;
     const ok = need && need.every((k) => Number(r[k]) > 0 &&
       (!["n", "fast", "slow"].includes(k) || (Number.isInteger(Number(r[k])) && r[k] >= 2 && r[k] <= 200)));
-    if (ok) rules.push(Object.fromEntries([["type", r.type], ...need.map((k) => [k, Number(r[k])])]));
+    const within = Number(r?.within ?? 1);
+    if (ok && (EVENTS.has(r.type) ? [1, 3, 5, 10].includes(within) : within === 1)) {
+      rules.push(Object.fromEntries([["type", r.type], ...(EVENTS.has(r.type) ? [["within", within]] : []),
+        ...need.map((k) => [k, Number(r[k])])]));
+    }
     else unsupported.push(`a condition the app couldn't use (${String(r?.type)})`);
   }
   return { rules, unsupported };

@@ -3,6 +3,11 @@ import pandas as pd
 
 MIN_BARS = 35
 
+# Rules that describe something happening on a day, so they can look back over several days.
+EVENTS = {"macd_bull", "macd_bear", "macd_zero_up", "macd_zero_down", "price_cross_above_sma", "price_cross_below_sma",
+          "sma_golden_cross", "sma_cross_below", "ema_cross_above", "ema_cross_below", "rsi_cross_above",
+          "rsi_cross_below", "volume_spike", "change_up", "change_down"}
+
 
 def sma(s, n):
     return s.rolling(int(n)).mean()
@@ -29,6 +34,12 @@ def crossed_up(a, b):
 
 
 def check(df, rule):
+    """For events, "within" counts trading days back (1 = the latest day only)."""
+    days = int(rule.get("within", 1)) if rule["type"] in EVENTS else 1
+    return any(check_latest(df.iloc[:len(df) - back], rule) for back in range(min(days, len(df) - 1)))
+
+
+def check_latest(df, rule):
     c, v = df["close"], df["volume"]
     kind = rule["type"]
     if kind in ("macd_bull", "macd_bear"):
@@ -50,6 +61,19 @@ def check(df, rule):
     if kind in ("change_up", "change_down"):  # today against the previous close, in percent
         change = (c.iloc[-1] / c.iloc[-2] - 1) * 100
         return bool(change > rule["value"] if kind == "change_up" else change < -rule["value"])
+    if kind in ("macd_zero_up", "macd_zero_down"):
+        line = macd(c)[0]
+        zero = line * 0
+        return crossed_up(line, zero) if kind == "macd_zero_up" else crossed_up(zero, line)
+    if kind == "sma_cross_below":
+        return crossed_up(sma(c, rule["slow"]), sma(c, rule["fast"]))
+    if kind in ("ema_cross_above", "ema_cross_below"):
+        a, b = ema(c, rule["fast"]), ema(c, rule["slow"])
+        return crossed_up(a, b) if kind == "ema_cross_above" else crossed_up(b, a)
+    if kind in ("rsi_cross_above", "rsi_cross_below"):
+        r = rsi(c)
+        level = r * 0 + rule["value"]
+        return crossed_up(r, level) if kind == "rsi_cross_above" else crossed_up(level, r)
     if kind == "price_cross_above_sma":
         return crossed_up(c, sma(c, rule["n"]))
     if kind == "price_cross_below_sma":
@@ -98,4 +122,20 @@ def sentence(rules):
         "min_price": lambda r: f"price is at least {r['value']} rupiah",
         "min_value": lambda r: f"20-day average traded value is at least {r['value']} rupiah",
     }
-    return "Indonesia Stock Exchange stocks where " + " and ".join(words[r["type"]](r) for r in rules) + ", include micro caps"
+    words.update({
+        "macd_zero_up": lambda r: "the daily MACD line crossed above zero today",
+        "macd_zero_down": lambda r: "the daily MACD line crossed below zero today",
+        "sma_cross_below": lambda r: f"the {r['fast']}-day SMA crossed below the {r['slow']}-day SMA today",
+        "ema_cross_above": lambda r: f"the {r['fast']}-day EMA crossed above the {r['slow']}-day EMA today",
+        "ema_cross_below": lambda r: f"the {r['fast']}-day EMA crossed below the {r['slow']}-day EMA today",
+        "rsi_cross_above": lambda r: f"14-day RSI crossed above {r['value']} today",
+        "rsi_cross_below": lambda r: f"14-day RSI crossed below {r['value']} today",
+    })
+
+    def phrase(r):
+        text, days = words[r["type"]](r), int(r.get("within", 1))
+        if r["type"] in EVENTS and days > 1:
+            text = text.replace(" today", "").replace("today's ", "") + f" on any of the last {days} trading days"
+        return text
+
+    return "Indonesia Stock Exchange stocks where " + " and ".join(phrase(r) for r in rules) + ", include micro caps"
