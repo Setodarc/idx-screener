@@ -139,8 +139,8 @@ function qanvoResult(r, showRaw) {
     r.symbols.length ? muted(r.symbols.join(", ")) : null,
     (showRaw || !r.understood) && el("details", {}, el("summary", {}, "Qanvo's raw answer"), el("pre", {}, r.raw)));
 }
-const QANVO_HELP = "Used first for screening. Create a free key in your qanvo.app account.";
-const ARTHARA_HELP = "Optional. Used first for Indonesian prices and charts. Paid plan from arthara.id.";
+const QANVO_HELP = "Used for plain-English screeners, and as a backup for rule-based ones. Create a free key in your qanvo.app account.";
+const ARTHARA_HELP = "Optional. Used first for Indonesian screening, prices and charts; otherwise Yahoo. Paid plan from arthara.id.";
 async function savedKeys() {
   const rows = await q(sb.from("user_keys").select("provider,last4"));
   return Object.fromEntries(rows.map((r) => [r.provider, r]));

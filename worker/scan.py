@@ -52,34 +52,10 @@ def why(e):
 
 
 def run_screener(s, keys, arthara, yahoo, day):
-    """Order: Qanvo, then (rules only) Arthara, then Yahoo."""
+    """Rules: Arthara (if there is a key), then Yahoo, then Qanvo. Plain English: Qanvo only."""
     out = {"name": s["name"], "source": None, "matches": [], "notes": [], "error": None, "symbols": [], "partial": False}
     failures = []
-    if "qanvo" in keys:
-        try:
-            query = s["query"] if s["mode"] == "plain" else indicators.sentence(s["rules"])
-            symbols, incomplete, info = qanvo_query(keys["qanvo"], query)
-            stale = day is not None and info["as_of"] != str(day)
-            dated = f"Qanvo's prices are from {info['as_of']}" if info["as_of"] else "Qanvo didn't give a price date"
-            if info["credits"] is not None:
-                out["notes"].append(f"Qanvo credits left: {info['credits']}.")
-            if stale and s["mode"] == "rules":
-                raise SourceError(dated)  # use a source that has today's prices
-            if stale:
-                out["notes"].append(f"WARNING: {dated}, so these may not be matches for {day}.")
-                out["partial"] = True
-            elif day is None:
-                out["notes"].append(dated + ".")
-            out.update(source="Qanvo", symbols=symbols)
-            if incomplete:
-                out["notes"].append("Qanvo did not return the full list.")
-                out["partial"] = True
-        except Exception as e:
-            failures.append(why(e))
-    if not out["source"]:
-        if s["mode"] == "plain":
-            out["error"] = failures[0] if failures else "plain-English screeners need a Qanvo key"
-            return out
+    if s["mode"] == "rules":
         for src in [x for x in (arthara, yahoo) if x]:
             try:
                 universe = src.universe()
@@ -92,12 +68,37 @@ def run_screener(s, keys, arthara, yahoo, day):
                 if len(fresh) < len(universe):
                     out["notes"].append(f"{len(universe) - len(fresh)} stocks had no data for this day "
                                         "(suspended, not traded or not downloaded) and were not checked.")
+                if day is None and fresh:
+                    out["notes"].append(f"Latest prices are from {max(f.index[-1] for f in fresh.values()):%Y-%m-%d}; "
+                                        "during market hours the day is not finished.")
                 break
             except Exception as e:
                 failures.append(why(e))
-        if not out["source"]:
-            out["error"] = "; ".join(failures) or "no data source worked"
-            return out
+    if not out["source"] and "qanvo" in keys:
+        try:
+            query = s["query"] if s["mode"] == "plain" else indicators.sentence(s["rules"])
+            symbols, incomplete, info = qanvo_query(keys["qanvo"], query)
+            stale = day is not None and info["as_of"] != str(day)
+            dated = f"Qanvo's prices are from {info['as_of']}" if info["as_of"] else "Qanvo didn't give a price date"
+            if info["credits"] is not None:
+                out["notes"].append(f"Qanvo credits left: {info['credits']}.")
+            if stale and s["mode"] == "rules":
+                raise SourceError(dated)
+            if stale:
+                out["notes"].append(f"WARNING: {dated}, so these may not be matches for {day}.")
+                out["partial"] = True
+            elif day is None:
+                out["notes"].append(dated + ".")
+            out.update(source="Qanvo", symbols=symbols)
+            if incomplete:
+                out["notes"].append("Qanvo did not return the full list.")
+                out["partial"] = True
+        except Exception as e:
+            failures.append(why(e))
+    if not out["source"]:
+        fallback = "plain-English screeners need a Qanvo key" if s["mode"] == "plain" else "no data source worked"
+        out["error"] = "; ".join(failures) or fallback
+        return out
     if failures:
         out["notes"].append(f"Fell back to {out['source']} because: {'; '.join(failures)}")
     if len(out["symbols"]) > MAX_MATCHES:
