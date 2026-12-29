@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import smtplib
+import time
 import tempfile
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -143,9 +144,16 @@ def send_email(to, subject, text, pdf_path):
     msg.set_content(text)
     with open(pdf_path, "rb") as f:
         msg.add_attachment(f.read(), maintype="application", subtype="pdf", filename=os.path.basename(pdf_path))
-    with smtplib.SMTP_SSL(os.environ.get("SMTP_HOST") or "smtp.gmail.com", 465, timeout=60) as s:
-        s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASS"])
-        s.send_message(msg)
+    for attempt in range(3):  # the mail server sometimes drops the connection
+        try:
+            with smtplib.SMTP_SSL(os.environ.get("SMTP_HOST") or "smtp.gmail.com", 465, timeout=60) as s:
+                s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASS"])
+                s.send_message(msg)
+            return
+        except (smtplib.SMTPServerDisconnected, ConnectionError, TimeoutError):
+            if attempt == 2:
+                raise
+            time.sleep(20)
 
 
 def send_push(db, uid, title, body):
