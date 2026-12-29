@@ -18,3 +18,7 @@ nav button { flex:1; border:0; border-radius:0; min-height:56px; } nav button[ar
 table { width:100%; border-collapse:collapse; font-size:14px; } td { padding:6px 4px; border-top:1px solid var(--line); vertical-align:middle; }
 pre { white-space:pre-wrap; word-break:break-word; font-size:12px; background:var(--bg); padding:10px; border-radius:8px; max-height:220px; overflow:auto; }
 svg.spark { width:120px; height:34px; display:block; }
+summary.signal { display:inline-flex; align-items:center; gap:8px; list-style:none; cursor:pointer; color:#fff; font-weight:700; border-radius:999px; padding:8px 16px; min-height:40px; margin:2px 0; }
+summary.signal::-webkit-details-marker { display:none; }
+summary.signal::after { content:"▾"; } details[open] > summary.signal::after { content:"▴"; }
+summary.buy { background:#15803d; } summary.sell { background:#b42318; } summary.wait { background:#a15c07; }

@@ -329,7 +329,7 @@ const DISCLAIMER = "Signals are automatic results of fixed technical rules, for 
 function analysisRow(a) {
   const list = (xs) => xs.map((x) => x.toLocaleString()).join(", ") || "none";
   return el("tr", {}, el("td", { colSpan: 4 }, el("details", {},
-    el("summary", { className: a.call === "BUY" ? "up" : a.call === "SELL" ? "down" : "" }, `Signal: ${a.call}. Tap for analysis`),
+    el("summary", { className: `signal ${a.call.toLowerCase()}` }, `Signal: ${a.call} · Analysis`),
     el("p", {}, a.text),
     muted(`Support: ${list(a.support)} · Resistance: ${list(a.resistance)}`),
     muted(`Fibonacci (${a.fib.swing} swing ${a.fib.low.toLocaleString()} to ${a.fib.high.toLocaleString()}): ` +
