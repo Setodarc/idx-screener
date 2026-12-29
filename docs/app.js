@@ -162,6 +162,27 @@ async function onboarding() {
     }, "primary"));
 }
 
+// ---------- running scans ----------
+const pending = new Map(); // screener id -> what it looked like when Run now was tapped
+const GIVE_UP_MS = 15 * 60000;
+async function runNow(s) {
+  await api({ action: "run_now", screener_id: s.id });
+  pending.set(s.id, { before: s.last_run_at, started: Date.now() });
+  tab = "results";
+  await render();
+  scrollTo(0, 0);
+}
+const finished = (s) => pending.has(s.id) && s.last_run_at !== pending.get(s.id).before;
+const tooLong = (id) => pending.has(id) && Date.now() - pending.get(id).started > GIVE_UP_MS;
+let warned = new Set();
+setInterval(async () => {
+  if (!user || tab !== "results" || !pending.size || document.hidden) return;
+  const { data } = await sb.from("screeners").select("id,last_run_at");
+  if (!data || tab !== "results") return;
+  const news = data.some(finished) || [...pending.keys()].some((id) => tooLong(id) && !warned.has(id));
+  if (news) await render();
+}, 8000);
+
 // ---------- screeners ----------
 const RULES = {
   macd_bull: ["MACD crosses above signal"], macd_bear: ["MACD crosses below signal"],
@@ -180,7 +201,6 @@ async function screeners() {
   const [list, keys] = await Promise.all([q(sb.from("screeners").select("*").order("created_at")), savedKeys()]);
   return [el("h1", {}, "Screeners"), button("New screener", () => builder(null, keys), "primary"), el("p"),
     list.length ? list.map((s) => {
-      const result = el("div", {});
       const sec = s.last_result;
       return card(el("h2", {}, s.name), muted(describe(s)),
         el("label", {}, el("input", { type: "checkbox", checked: s.enabled, onchange: guard(async (e) => {
@@ -189,11 +209,7 @@ async function screeners() {
         s.mode === "plain" && !keys.qanvo && el("p", { className: "error" }, "Needs a Qanvo key to run."),
         muted(s.last_run_at ? `Last run ${new Date(s.last_run_at).toLocaleString()}: ${sec?.error ? "not run, " + sec.error : s.last_count + " matches"}` : "Not run yet"),
         el("div", { className: "row" },
-          button("Run now", async () => {
-            await api({ action: "run_now", screener_id: s.id });
-            alert("Started. A full scan can take several minutes. Reopen this tab to see the result.");
-          }),
-          sec && !sec.error && button("Results", () => result.replaceChildren(section(sec))),
+          button("Run now", () => runNow(s)),
           button("Edit", () => builder(s, keys)),
           button("Duplicate", async () => {
             await q(sb.from("screeners").insert({ name: (s.name + " copy").slice(0, 80), mode: s.mode, query: s.query, rules: s.rules, enabled: false }));
@@ -201,8 +217,7 @@ async function screeners() {
           }),
           button("Delete", async () => {
             if (confirm(`Delete "${s.name}"?`)) { await q(sb.from("screeners").delete().eq("id", s.id)); await render(); }
-          }, "danger")),
-        result);
+          }, "danger")));
     }) : muted("No screeners yet. Tap New screener to make your first one.")];
 }
 
@@ -295,6 +310,25 @@ function section(s) {
       el("td", { className: m.change >= 0 ? "up" : "down" }, m.change === null ? "" : `${m.change > 0 ? "+" : ""}${m.change}%`),
       el("td", {}, spark(m.spark))))));
 }
+async function results() {
+  const list = await q(sb.from("screeners").select("*").order("last_run_at", { ascending: false, nullsFirst: false }));
+  list.filter(finished).forEach((s) => { pending.delete(s.id); warned.delete(s.id); });
+  list.sort((a, b) => pending.has(b.id) - pending.has(a.id));
+  const shown = list.filter((s) => pending.has(s.id) || s.last_result);
+  return [el("h1", {}, "Results"), muted("The latest scan of each screener. This page updates by itself."),
+    shown.length ? shown.map((s) => {
+      const running = pending.has(s.id), late = tooLong(s.id);
+      if (late) warned.add(s.id);
+      return card(el("h2", {}, s.name), muted(describe(s)),
+        running && el("p", { role: "status", className: late ? "error" : "" }, late
+          ? "No result after 15 minutes. The scan may have failed. Try again, or check the Actions page on GitHub."
+          : `Scanning… started ${new Date(pending.get(s.id).started).toLocaleTimeString()}. This can take several minutes.`),
+        s.last_result && muted(`${running ? "Previous result, from" : "Scanned"} ${new Date(s.last_run_at).toLocaleString()}`),
+        s.last_result && section(s.last_result),
+        (!running || late) && el("div", { className: "row" }, button("Run again", () => runNow(s))));
+    }) : muted("Nothing yet. Tap Run now on a screener.")];
+}
+
 async function reports() {
   const list = await q(sb.from("reports").select("*").order("trade_date", { ascending: false }).limit(10));
   const label = { complete: "Complete", partial: "Partly complete", failed: "Failed" };
@@ -350,11 +384,11 @@ async function settings() {
 // ---------- shell ----------
 async function render() {
   if (!profile.onboarded) return onboarding();
-  const views = { screeners, reports, settings };
+  const views = { screeners, results, reports, settings };
   const wanted = tab;
   const content = await views[wanted]();
   if (wanted !== tab) return;
-  root.replaceChildren(...content.flat(), el("nav", {}, ["screeners", "reports", "settings"].map((t) =>
+  root.replaceChildren(...content.flat(), el("nav", {}, ["screeners", "results", "reports", "settings"].map((t) =>
     el("button", { "aria-current": t === tab ? "page" : "false", onclick: guard(async () => { tab = t; await render(); }) }, t[0].toUpperCase() + t.slice(1)))));
 }
 async function start() {
@@ -371,7 +405,7 @@ sb.auth.onAuthStateChange((event, session) => {
   // deferred: Supabase calls must not run inside this callback
   setTimeout(() => {
     if (event === "PASSWORD_RECOVERY") { recovering = true; user = session.user; newPasswordScreen(); }
-    else if (event === "SIGNED_OUT" && user) { user = profile = null; tab = "screeners"; seen.clear(); authScreen(); }
+    else if (event === "SIGNED_OUT" && user) { user = profile = null; tab = "screeners"; pending.clear(); seen.clear(); authScreen(); }
     else if (event === "SIGNED_IN" && !recovering && session.user.id !== user?.id) start().catch((e) => alert(e.message));
   }, 0);
 });
