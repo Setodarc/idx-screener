@@ -10,7 +10,7 @@ create table public.profiles (
 
 create table public.user_keys (
   user_id uuid not null references auth.users(id) on delete cascade,
-  provider text not null check (provider in ('qanvo','arthara')),
+  provider text not null check (provider in ('qanvo','arthara','gemini')),
   cipher text not null,
   last4 text not null,
   updated_at timestamptz not null default now(),

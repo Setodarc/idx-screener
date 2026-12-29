@@ -123,7 +123,8 @@ function keyCard(provider, title, help, saved) {
       out.replaceChildren(muted("Testing…"));
       try {
         const r = await api({ action: "test_key", provider });
-        if (provider === "arthara") out.replaceChildren(el("p", {}, `Works. Received ${r.rows} rows. Requests left: ${r.quota_left ?? "not stated"}.`));
+        if (provider === "gemini") out.replaceChildren(el("p", {}, r.rules.length ? "Works." : "Connected, but the test sentence wasn't understood."));
+        else if (provider === "arthara") out.replaceChildren(el("p", {}, `Works. Received ${r.rows} rows. Requests left: ${r.quota_left ?? "not stated"}.`));
         else out.replaceChildren(qanvoResult(r, true));
       } catch (e) { out.replaceChildren(el("p", { className: "error" }, e.message)); }
     }),
@@ -141,6 +142,7 @@ function qanvoResult(r, showRaw) {
 }
 const QANVO_HELP = "Used for plain-English screeners, and as a backup for rule-based ones. Create a free key in your qanvo.app account.";
 const ARTHARA_HELP = "Optional. Used first for Indonesian screening, prices and charts; otherwise Yahoo. Paid plan from arthara.id.";
+const GEMINI_HELP = "Optional. Turns a plain sentence into rules when you build a screener. Create a key at aistudio.google.com. On the free tier, Google may use and review what you type.";
 async function savedKeys() {
   const rows = await q(sb.from("user_keys").select("provider,last4"));
   return Object.fromEntries(rows.map((r) => [r.provider, r]));
@@ -152,7 +154,8 @@ async function onboarding() {
     muted("Both are optional. Without a key the app uses Yahoo Finance. You can change these later in Settings."),
     keyCard("qanvo", "Qanvo API key", QANVO_HELP, keys.qanvo),
     keyCard("arthara", "Arthara API key", ARTHARA_HELP, keys.arthara),
-    button(keys.qanvo || keys.arthara ? "Continue" : "Skip for now", async () => {
+    keyCard("gemini", "Gemini API key", GEMINI_HELP, keys.gemini),
+    button(keys.qanvo || keys.arthara || keys.gemini ? "Continue" : "Skip for now", async () => {
       await q(sb.from("profiles").update({ onboarded: true }).eq("id", user.id));
       profile.onboarded = true;
       await render();
@@ -231,7 +234,24 @@ function builder(s, keys) {
     draw(); conditions.push(item); rows.append(node);
   }
   (s?.rules?.length ? s.rules : [undefined]).forEach((r) => addRule(r));
-  const rulesBox = el("div", {}, muted("All conditions must be true. Indonesian stocks, daily candles."), rows,
+  const sentence = el("textarea", { rows: 2, maxLength: 500, placeholder: "MACD bullish crossover with volume twice the average" });
+  const note = el("div", { role: "status" });
+  const translate = button("Turn into rules", async () => {
+    note.replaceChildren(muted("Asking Gemini…"));
+    try {
+      const r = await api({ action: "translate", text: sentence.value });
+      if (r.unsupported.length || !r.rules.length) {
+        note.replaceChildren(el("p", { className: "error" }, "The app can't screen for: " + (r.unsupported.join("; ") || "that description") + ". Your conditions were not changed."));
+        return;
+      }
+      conditions.length = 0; rows.replaceChildren(); r.rules.forEach((x) => addRule(x));
+      note.replaceChildren(el("p", {}, "Check the conditions below, then tap Save."));
+    } catch (e) { note.replaceChildren(el("p", { className: "error" }, e.message)); }
+  });
+  const describeBox = keys.gemini
+    ? el("div", {}, el("label", {}, "Describe it in your own words (Gemini)", sentence), el("div", { className: "row" }, translate), note)
+    : muted("Add a Gemini key in Settings to describe screeners in your own words.");
+  const rulesBox = el("div", {}, describeBox, muted("All conditions must be true. Indonesian stocks, daily candles."), rows,
     el("div", { className: "row" }, button("Add condition", () => addRule())));
   const plainBox = el("div", {}, el("label", {}, "Describe the screener", query), el("div", { className: "row" },
     button("Preview", async () => {
@@ -315,6 +335,7 @@ async function settings() {
   const parts = [el("h1", {}, "Settings"),
     keyCard("qanvo", "Qanvo API key", QANVO_HELP, keys.qanvo),
     keyCard("arthara", "Arthara API key", ARTHARA_HELP, keys.arthara),
+    keyCard("gemini", "Gemini API key", GEMINI_HELP, keys.gemini),
     card(el("h2", {}, "Reports"), toggle("email_on", "Email me the PDF"), toggle("push_on", "Send notifications"),
       el("div", { className: "row" }, button("Turn on notifications on this device", enablePush))),
     card(el("h2", {}, "Account"), email.node, el("div", { className: "row" }, button("Change email", async () => {
