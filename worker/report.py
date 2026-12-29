@@ -1,9 +1,12 @@
 """PDF report: summary pages, then one daily chart per matching stock."""
+import textwrap
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
+from analysis import DISCLAIMER
 from indicators import macd, sma
 
 MAX_CHARTS = 120
@@ -22,13 +25,16 @@ def summary_lines(day, sections):
                 lines.append((note, 9))
             for m in s["matches"]:
                 price = "no price data" if m["close"] is None else f"close {m['close']:,.0f}   {m['change']:+.2f}%"
-                lines.append((f"    {m['symbol']:<10} {price}", 9))
+                call = m["analysis"]["call"] if "analysis" in m else ""
+                lines.append((f"    {m['symbol']:<10} {price}   {call}", 9))
         lines.append(("", 10))
-    lines.append(("For information only. This is not investment advice.", 8))
+    for part in DISCLAIMER.split("\n"):
+        lines += [(x, 8) for x in textwrap.wrap(part, 105)]
     return lines
 
 
-def make_pdf(path, day, sections, frames):
+def make_pdf(path, day, sections, frames, analyses=None):
+    analyses = analyses or {}
     with PdfPages(path) as pdf:
         fig, y = plt.figure(figsize=A4), 0.95
         for text, size in summary_lines(day, sections):
@@ -41,14 +47,14 @@ def make_pdf(path, day, sections, frames):
 
         symbols = list(dict.fromkeys(m["symbol"] for s in sections for m in s["matches"] if m["symbol"] in frames))
         for symbol in symbols[:MAX_CHARTS]:
-            pdf.savefig(chart(symbol, frames[symbol])); plt.close("all")
+            pdf.savefig(chart(symbol, frames[symbol], analyses.get(symbol))); plt.close("all")
         if len(symbols) > MAX_CHARTS:
             fig = plt.figure(figsize=A4)
             fig.text(0.08, 0.9, f"Charts are shown for the first {MAX_CHARTS} of {len(symbols)} stocks.")
             pdf.savefig(fig); plt.close(fig)
 
 
-def chart(symbol, full):
+def chart(symbol, full, a=None):
     line, signal = macd(full["close"])
     df = full.tail(90)
     x = range(len(df))
@@ -66,5 +72,19 @@ def chart(symbol, full):
     m.axhline(0, color="#999", linewidth=0.6); m.legend(loc="upper left", frameon=False)
     ticks = list(range(0, len(df), 15))
     m.set_xticks(ticks, [f"{df.index[i]:%d %b}" for i in ticks])
-    fig.tight_layout()
+    if not a:
+        fig.tight_layout()
+        return fig
+    marks = [(x, "#15803d", "-", "S") for x in a["support"]] + [(x, "#b91c1c", "-", "R") for x in a["resistance"]]
+    marks += [(x, "#7c3aed", ":", f"Fib {p}") for p, x in a["fib"]["levels"].items()]
+    for value, color, style, label in marks:
+        price.axhline(value, color=color, linestyle=style, linewidth=0.8)
+        price.annotate(f"{label} {value:,}", (1.0, value), xycoords=("axes fraction", "data"), fontsize=6.5, color=color, va="center")
+    price.set_title(f"SIGNAL: {a['call']}", loc="right", fontweight="bold")
+    fib = a["fib"]
+    text = textwrap.fill(a["text"], 185).replace("$", r"\$")
+    text += f"\nFibonacci of the {fib['swing']} swing {fib['low']:,} to {fib['high']:,} (last 120 days)."
+    fig.text(0.02, 0.2, text, fontsize=8, va="top")
+    fig.text(0.02, 0.07, "\n".join(textwrap.fill(x, 210) for x in DISCLAIMER.split("\n")), fontsize=6, va="top", color="#555")
+    fig.tight_layout(rect=(0, 0.22, 0.94, 1))
     return fig

@@ -12,6 +12,7 @@ import requests
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import indicators
+from analysis import DISCLAIMER, add_analysis
 from report import make_pdf
 from sources import Arthara, SourceError, Yahoo, qanvo_query
 
@@ -182,6 +183,7 @@ def daily_report(db, profile, day, yahoo):
     arthara = Arthara(keys["arthara"]) if "arthara" in keys else None
     sections = [run_screener(s, keys, arthara, yahoo, day) for s in screeners]
     frames = add_prices(sections, arthara, yahoo)
+    analyses = add_analysis(sections, frames, keys.get("gemini"))
 
     bad = [s for s in sections if s["error"]]
     partial = bad or any(s["partial"] for s in sections)
@@ -193,7 +195,7 @@ def daily_report(db, profile, day, yahoo):
 
     with tempfile.TemporaryDirectory() as tmp:
         pdf = os.path.join(tmp, f"screener-{day}.pdf")
-        make_pdf(pdf, day, sections, frames)
+        make_pdf(pdf, day, sections, frames, analyses)
         path = f"{uid}/screener-{day}.pdf"
         with open(pdf, "rb") as f:
             db.call("POST", f"/storage/v1/object/reports/{path}", data=f.read(),
@@ -208,8 +210,9 @@ def daily_report(db, profile, day, yahoo):
                 email = db.call("GET", f"/auth/v1/admin/users/{uid}").json()["email"]
                 text = headline + ".\n\n" + "\n".join(
                     f"{s['name']}: " + (f"NOT RUN ({s['error']})" if s["error"] else
-                                        ", ".join(m["symbol"] for m in s["matches"]) or "no matches")
+                                        ", ".join(m["symbol"] + (f" [{m['analysis']['call']}]" if "analysis" in m else "") for m in s["matches"]) or "no matches")
                     + "".join(f"\n  {n}" for n in s["notes"] if n.startswith("WARNING")) for s in sections)
+                text += "\n\n" + DISCLAIMER
                 send_email(email, f"Screener report {day}: {headline}", text, pdf)
             except Exception as e:
                 print(f"an email failed: {type(e).__name__}")
@@ -235,7 +238,8 @@ def run_now(db, uid, screener_id, yahoo):
     keys = user_keys(db, uid)
     arthara = Arthara(keys["arthara"]) if "arthara" in keys else None
     sec = run_screener(found[0], keys, arthara, yahoo, None)
-    add_prices([sec], arthara, yahoo)
+    frames = add_prices([sec], arthara, yahoo)
+    add_analysis([sec], frames, keys.get("gemini"))
     save_result(db, screener_id, sec)
 
 

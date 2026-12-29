@@ -325,14 +325,26 @@ function spark(values) {
   svg.append(line);
   return svg;
 }
+const DISCLAIMER = "Signals are automatic results of fixed technical rules, for information and education only. Not investment advice, a recommendation or an offer to buy or sell, and not from a licensed investment adviser. Do your own research; all decisions and losses are yours. Bukan ajakan membeli atau menjual efek (DYOR).";
+function analysisRow(a) {
+  const list = (xs) => xs.map((x) => x.toLocaleString()).join(", ") || "none";
+  return el("tr", {}, el("td", { colSpan: 4 }, el("details", {},
+    el("summary", { className: a.call === "BUY" ? "up" : a.call === "SELL" ? "down" : "" }, `Signal: ${a.call}. Tap for analysis`),
+    el("p", {}, a.text),
+    muted(`Support: ${list(a.support)} · Resistance: ${list(a.resistance)}`),
+    muted(`Fibonacci (${a.fib.swing} swing ${a.fib.low.toLocaleString()} to ${a.fib.high.toLocaleString()}): ` +
+      Object.entries(a.fib.levels).map(([p, v]) => `${p} = ${v.toLocaleString()}`).join(", ")),
+    muted(`Prices to ${a.as_of}.`))));
+}
 function section(s) {
   return el("div", {}, el("h3", {}, `${s.name}: ${s.error ? "not run" : s.matches.length + " matches"}`),
     s.error ? el("p", { className: "error" }, s.error) : muted(`Screened by ${s.source}. ${s.notes.join(" ")}`),
-    el("table", {}, s.matches.map((m) => el("tr", {},
+    s.matches.some((m) => m.analysis) && el("p", { className: "muted" }, DISCLAIMER),
+    el("table", {}, s.matches.flatMap((m) => [el("tr", {},
       el("td", {}, el("strong", {}, m.symbol.replace(".JK", ""))),
       el("td", {}, m.close === null ? "no data" : m.close.toLocaleString()),
       el("td", { className: m.change >= 0 ? "up" : "down" }, m.change === null ? "" : `${m.change > 0 ? "+" : ""}${m.change}%`),
-      el("td", {}, spark(m.spark))))));
+      el("td", {}, spark(m.spark))), m.analysis && analysisRow(m.analysis)])));
 }
 async function results() {
   const list = await q(sb.from("screeners").select("*").order("last_run_at", { ascending: false, nullsFirst: false }));
