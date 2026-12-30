@@ -256,6 +256,9 @@ def resend(db):
         with open(pdf, "wb") as f:
             f.write(db.call("GET", f"/storage/v1/object/reports/{found[0]['pdf_path']}").content)
         print(f"sending the report of {day}, PDF {os.path.getsize(pdf) // 1024} KB")
+        sender, password = os.environ.get("SMTP_USER", "").strip(), os.environ.get("SMTP_PASS", "").replace(" ", "").strip()
+        print("sender is a gmail address:", bool(re.fullmatch(r"[^@\s]+@(gmail|googlemail)\.com", sender, re.I)))
+        print("password has the form of a Google app password:", bool(re.fullmatch(r"[a-z]{16}", password)))
         try:
             send_email(owner["email"], f"Screener report {day}", "Your report is attached.\n\n" + DISCLAIMER, pdf)
         except Exception as e:
