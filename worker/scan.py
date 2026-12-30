@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import smtplib
 import time
 import tempfile
@@ -145,15 +146,24 @@ def send_email(to, subject, text, pdf_path):
     with open(pdf_path, "rb") as f:
         msg.add_attachment(f.read(), maintype="application", subtype="pdf", filename=os.path.basename(pdf_path))
     for attempt in range(3):  # the mail server sometimes drops the connection
+        step = "connect"
         try:
             with smtplib.SMTP_SSL(os.environ.get("SMTP_HOST") or "smtp.gmail.com", 465, timeout=60) as s:
-                s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASS"])
+                step = "login"
+                s.login(os.environ["SMTP_USER"].strip(), os.environ["SMTP_PASS"].replace(" ", "").strip())
+                step = "send"
                 s.send_message(msg)
             return
-        except (smtplib.SMTPServerDisconnected, ConnectionError, TimeoutError):
+        except (smtplib.SMTPServerDisconnected, ConnectionError, TimeoutError) as e:
+            print(f"mail attempt {attempt + 1} dropped at {step}: {hide(e)}")
             if attempt == 2:
                 raise
             time.sleep(20)
+
+
+def hide(e):
+    """A server message with addresses removed, because the run logs are public."""
+    return re.sub(r"\S*@\S*", "[address]", str(e))[:200]
 
 
 def send_push(db, uid, title, body):
@@ -249,7 +259,7 @@ def resend(db):
         try:
             send_email(owner["email"], f"Screener report {day}", "Your report is attached.\n\n" + DISCLAIMER, pdf)
         except Exception as e:
-            raise SystemExit(f"the email failed: {type(e).__name__} {getattr(e, 'smtp_code', '')}")
+            raise SystemExit(f"the email failed: {type(e).__name__} {getattr(e, 'smtp_code', '')} {hide(getattr(e, 'smtp_error', ''))}")
     print("the email was accepted by the mail server")
 
 
