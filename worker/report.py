@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
 from analysis import DISCLAIMER
-from indicators import macd, sma
+from indicators import macd, sma, tsi
 
 MAX_CHARTS = 120
 A4 = (8.27, 11.69)
@@ -58,8 +58,8 @@ def chart(symbol, full, a=None):
     line, signal = macd(full["close"])
     df = full.tail(90)
     x = range(len(df))
-    fig, (price, vol, m) = plt.subplots(3, 1, figsize=(11.69, 8.27), sharex=True,
-                                        gridspec_kw={"height_ratios": [3, 1, 1.3]})
+    fig, (price, vol, m, t) = plt.subplots(4, 1, figsize=(11.69, 8.27), sharex=True,
+                                           gridspec_kw={"height_ratios": [3, 0.9, 1.1, 1.1]})
     colors = ["#15803d" if c >= o else "#b91c1c" for o, c in zip(df["open"], df["close"])]
     price.vlines(x, df["low"], df["high"], color=colors, linewidth=0.8)
     price.vlines(x, df[["open", "close"]].min(axis=1), df[["open", "close"]].max(axis=1), color=colors, linewidth=4)
@@ -74,7 +74,13 @@ def chart(symbol, full, a=None):
     vol.set_ylim(0, vol.get_ylim()[1] * 1.35)  # room for the legend
     vol.legend(loc="upper left", frameon=False, fontsize=8)
     m.plot(x, line.tail(90).values, label="MACD"); m.plot(x, signal.tail(90).values, label="Signal")
-    m.axhline(0, color="#999", linewidth=0.6); m.legend(loc="upper left", frameon=False)
+    m.axhline(0, color="#999", linewidth=0.6); m.legend(loc="upper left", frameon=False, ncol=2, fontsize=8)
+    strength, trigger = tsi(full["close"])
+    t.plot(x, strength.tail(90).values, label="TSI (25, 13)"); t.plot(x, trigger.tail(90).values, label="TSI signal (7)")
+    t.axhline(0, color="#999", linewidth=0.6); t.legend(loc="upper left", frameon=False, ncol=2, fontsize=8)
+    for panel in (m, t):  # room for the legend
+        low, high = panel.get_ylim()
+        panel.set_ylim(low, high + (high - low) * 0.25)
     ticks = list(range(0, len(df), 15))
     m.set_xticks(ticks, [f"{df.index[i]:%d %b}" for i in ticks])
     if not a:
