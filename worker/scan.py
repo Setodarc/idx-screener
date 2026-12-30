@@ -232,6 +232,27 @@ def daily_report(db, profile, day, yahoo):
     prune(db, uid)
 
 
+def resend(db):
+    """Emails the owner (the first account) their newest report again. Never emails anyone else."""
+    users = db.call("GET", "/auth/v1/admin/users", params={"per_page": 1000}).json()["users"]
+    owner = min(users, key=lambda u: u["created_at"])
+    found = db.rows("reports", user_id=f"eq.{owner['id']}", pdf_path="not.is.null",
+                    order="trade_date.desc", limit="1")
+    if not found:
+        raise SystemExit("The first account has no report to send.")
+    day = found[0]["trade_date"]
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = os.path.join(tmp, f"screener-{day}.pdf")
+        with open(pdf, "wb") as f:
+            f.write(db.call("GET", f"/storage/v1/object/reports/{found[0]['pdf_path']}").content)
+        print(f"sending the report of {day}, PDF {os.path.getsize(pdf) // 1024} KB")
+        try:
+            send_email(owner["email"], f"Screener report {day}", "Your report is attached.\n\n" + DISCLAIMER, pdf)
+        except Exception as e:
+            raise SystemExit(f"the email failed: {type(e).__name__} {getattr(e, 'smtp_code', '')}")
+    print("the email was accepted by the mail server")
+
+
 def save_result(db, screener_id, sec):
     db.call("PATCH", "/rest/v1/screeners", params={"id": f"eq.{screener_id}"}, json={
         "last_run_at": datetime.now(timezone.utc).isoformat(),
@@ -265,6 +286,9 @@ def trading_day(yahoo, today):
 def main():
     db = Supabase(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
     yahoo = Yahoo()
+    if os.environ.get("RESEND") == "true":
+        resend(db)
+        return
     if os.environ.get("RUN_USER_ID"):
         run_now(db, os.environ["RUN_USER_ID"], os.environ["RUN_SCREENER_ID"], yahoo)
         return

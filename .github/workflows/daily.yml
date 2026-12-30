@@ -7,6 +7,7 @@ on:
     inputs:
       user_id: { description: "Run now: user", required: false }
       screener_id: { description: "Run now: screener", required: false }
+      resend: { description: "Email the owner the latest report again", type: boolean, default: false }
 permissions:
   contents: read
   actions: write
@@ -29,6 +30,7 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           RUN_USER_ID: ${{ inputs.user_id }}
           RUN_SCREENER_ID: ${{ inputs.screener_id }}
+          RESEND: ${{ inputs.resend }}
       - name: Keep the schedule switched on
         if: github.event_name == 'schedule'
         run: gh workflow enable daily.yml -R "$GITHUB_REPOSITORY"
