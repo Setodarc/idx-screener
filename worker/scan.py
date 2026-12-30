@@ -58,11 +58,16 @@ def run_screener(s, keys, arthara, yahoo, day):
     """Rules: Arthara (if there is a key), then Yahoo, then Qanvo. Plain English: Qanvo only."""
     out = {"name": s["name"], "source": None, "matches": [], "notes": [], "error": None, "symbols": [], "partial": False}
     failures = []
+    years, daily_only = 1, True
     if s["mode"] == "rules":
-        for src in [x for x in (arthara, yahoo) if x]:
+        timeframes = {r.get("tf", "D") for r in s["rules"]}
+        years = 10 if "M" in timeframes else 5 if "W" in timeframes else 1
+        daily_only = years == 1 and not any(r["type"].startswith("tsi") for r in s["rules"])
+        first = arthara if years == 1 else None  # weekly and monthly need more than a year of history
+        for src in [x for x in (first, yahoo) if x]:
             try:
                 universe = src.universe()
-                frames = src.history(universe)
+                frames = src.history(universe, years) if years > 1 else src.history(universe)
                 fresh = {k: f for k, f in frames.items() if day is None or f.index[-1].date() == day}
                 if len(fresh) < 0.5 * len(universe):
                     raise SourceError(f"{src.name} had today's data for only {len(fresh)} of {len(universe)} stocks")
@@ -77,7 +82,7 @@ def run_screener(s, keys, arthara, yahoo, day):
                 break
             except Exception as e:
                 failures.append(why(e))
-    if not out["source"] and "qanvo" in keys:
+    if not out["source"] and "qanvo" in keys and daily_only:  # Qanvo can't be trusted with TSI or W/M
         try:
             query = s["query"] if s["mode"] == "plain" else indicators.sentence(s["rules"])
             symbols, incomplete, info = qanvo_query(keys["qanvo"], query)

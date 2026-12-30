@@ -1,12 +1,16 @@
-"""Screener rules. Each takes a daily DataFrame (open, high, low, close, volume) and returns True/False."""
+"""Screener rules. Each takes a daily DataFrame (open, high, low, close, volume) and returns True/False.
+A rule's "tf" picks daily (D, the default), weekly (W) or monthly (M) candles."""
 import pandas as pd
 
 MIN_BARS = 35
+# Candles needed before an indicator is meaningful (moving averages return "no value" by themselves).
+NEEDS = {"macd": 35, "rsi": 15, "tsi": 45, "volume": 21, "min_value": 20, "change": 2}
 
 # Rules that describe something happening on a day, so they can look back over several days.
 EVENTS = {"macd_bull", "macd_bear", "macd_zero_up", "macd_zero_down", "price_cross_above_sma", "price_cross_below_sma",
           "sma_golden_cross", "sma_cross_below", "ema_cross_above", "ema_cross_below", "rsi_cross_above",
-          "rsi_cross_below", "volume_spike", "change_up", "change_down"}
+          "rsi_cross_below", "volume_spike", "change_up", "change_down",
+          "tsi_bull", "tsi_bear", "tsi_zero_up", "tsi_zero_down"}
 
 
 def sma(s, n):
@@ -25,6 +29,22 @@ def rsi(close, n=14):
     return (100 * up / (up + down)).fillna(50)
 
 
+def tsi(close):
+    """True Strength Index (25, 13) with a 7-period signal line."""
+    d = close.diff().fillna(0)
+    smooth = lambda s: s.ewm(span=25, adjust=False).mean().ewm(span=13, adjust=False).mean()
+    line = (100 * smooth(d) / smooth(d.abs())).fillna(0)
+    return line, line.ewm(span=7, adjust=False).mean()
+
+
+def candles(df, tf):
+    """Daily bars grouped into weeks or months. The current one is unfinished until the period ends."""
+    if tf == "D":
+        return df
+    how = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+    return df.resample({"W": "W-FRI", "M": "MS"}[tf]).agg(how).dropna()
+
+
 def ema(s, n):
     return s.ewm(span=int(n), adjust=False, min_periods=int(n)).mean()
 
@@ -34,14 +54,28 @@ def crossed_up(a, b):
 
 
 def check(df, rule):
-    """For events, "within" counts trading days back (1 = the latest day only)."""
+    """For events, "within" counts candles back (1 = the latest one only)."""
+    df = candles(df, rule.get("tf", "D"))
+    need = next((n for k, n in NEEDS.items() if rule["type"].startswith(k)), 2)
+    if len(df) < need:
+        return False
     days = int(rule.get("within", 1)) if rule["type"] in EVENTS else 1
-    return any(check_latest(df.iloc[:len(df) - back], rule) for back in range(min(days, len(df) - 1)))
+    return any(check_latest(df.iloc[:len(df) - back], rule) for back in range(min(days, len(df) - need + 1)))
 
 
 def check_latest(df, rule):
     c, v = df["close"], df["volume"]
     kind = rule["type"]
+    if kind.startswith("tsi_"):
+        line, signal = tsi(c)
+        zero = line * 0
+        if kind in ("tsi_bull", "tsi_bear"):
+            return crossed_up(line, signal) if kind == "tsi_bull" else crossed_up(signal, line)
+        if kind in ("tsi_zero_up", "tsi_zero_down"):
+            return crossed_up(line, zero) if kind == "tsi_zero_up" else crossed_up(zero, line)
+        if kind in ("tsi_above_signal", "tsi_below_signal"):
+            return bool(line.iloc[-1] > signal.iloc[-1] if kind == "tsi_above_signal" else line.iloc[-1] < signal.iloc[-1])
+        return bool(line.iloc[-1] > rule["value"] if kind == "tsi_above" else line.iloc[-1] < rule["value"])
     if kind in ("macd_bull", "macd_bear"):
         line, signal = macd(c)
         return crossed_up(line, signal) if kind == "macd_bull" else crossed_up(signal, line)
@@ -131,6 +165,13 @@ def sentence(rules):
         "rsi_cross_above": lambda r: f"14-day RSI crossed above {r['value']} today",
         "rsi_cross_below": lambda r: f"14-day RSI crossed below {r['value']} today",
     })
+
+    for kind, text in (("tsi_bull", "TSI crossed above its signal line today"), ("tsi_bear", "TSI crossed below its signal line today"),
+                       ("tsi_zero_up", "TSI crossed above zero today"), ("tsi_zero_down", "TSI crossed below zero today"),
+                       ("tsi_above_signal", "TSI is above its signal line"), ("tsi_below_signal", "TSI is below its signal line")):
+        words[kind] = lambda r, text=text: text
+    words["tsi_above"] = lambda r: f"TSI is above {r['value']}"
+    words["tsi_below"] = lambda r: f"TSI is below {r['value']}"
 
     def phrase(r):
         text, days = words[r["type"]](r), int(r.get("within", 1))

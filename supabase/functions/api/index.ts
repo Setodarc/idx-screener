@@ -128,14 +128,18 @@ const PARAMS: Record<string, string[]> = {
   price_above_sma: ["n"], price_below_sma: ["n"],
   macd_above_signal: [], macd_below_signal: [], macd_above_zero: [],
   change_up: ["value"], change_down: ["value"],
+  tsi_bull: [], tsi_bear: [], tsi_above_signal: [], tsi_below_signal: [], tsi_zero_up: [], tsi_zero_down: [],
+  tsi_above: ["value"], tsi_below: ["value"],
 };
 const EVENTS = new Set(["macd_bull", "macd_bear", "macd_zero_up", "macd_zero_down", "price_cross_above_sma", "price_cross_below_sma",
   "sma_golden_cross", "sma_cross_below", "ema_cross_above", "ema_cross_below", "rsi_cross_above", "rsi_cross_below",
-  "volume_spike", "change_up", "change_down"]);
+  "volume_spike", "change_up", "change_down", "tsi_bull", "tsi_bear", "tsi_zero_up", "tsi_zero_down"]);
+const LEVELS = ["tsi_above", "tsi_below"];
 const INSTRUCTIONS = `Convert a stock screener description (any language) into JSON {"rules":[...],"unsupported":[...]}.
 Every rule is an object with a "type" key and its numbers as further keys. Example:
 {"rules":[{"type":"sma_above_sma","fast":10,"slow":20},{"type":"macd_bull"}],"unsupported":[]}
-All rules must be true together, on daily candles. Semicolons, commas, new lines and "and" separate conditions.
+All rules must be true together. Every rule except min_price takes "tf": "D" (daily, the default), "W" (weekly)
+or "M" (monthly) candles. On weekly or monthly rules, "n", "fast", "slow" and "within" count weeks or months. Semicolons, commas, new lines and "and" separate conditions.
 "Higher than", "above" or ">" describe today's state. Use a cross type only if the text says cross, crossover or breaks.
 The only rule types are:
 sma_above_sma {fast,slow}: the fast-day SMA is higher than the slow-day SMA. sma_below_sma: lower.
@@ -150,7 +154,10 @@ ema_cross_above {fast,slow}, ema_cross_below {fast,slow}: the same for EMA.
 macd_zero_up, macd_zero_down: MACD line crosses zero. rsi_cross_above {value}, rsi_cross_below {value}: RSI crosses a level.
 Cross, volume_spike and change types also take "within": 1 (today, the default), 3 (last 3 days),
 5 (last week or last 7 days) or 10 (last 2 weeks). Any other period, or a period on any other type, is unsupported.
-rsi_below {value}, rsi_above {value}: 14-day RSI today.
+rsi_below {value}, rsi_above {value}: 14-period RSI now.
+tsi_bull, tsi_bear: True Strength Index (25,13) crosses above or below its 7-period signal line.
+tsi_above_signal, tsi_below_signal: TSI state now. tsi_zero_up, tsi_zero_down: TSI crosses zero.
+tsi_above {value}, tsi_below {value}: TSI level now, value from -100 to 100. The tsi cross types take "within".
 volume_spike {value}: today's volume above value times the previous 20-day average.
 min_price {value}: close at least value rupiah. min_value {value}: 20-day average traded value at least value rupiah.
 Put every part that these types cannot express exactly into "unsupported" as a short English phrase. This includes
@@ -163,11 +170,12 @@ function checkRules(out: any) {
   const rules: Record<string, unknown>[] = [];
   for (const r of Array.isArray(out?.rules) ? out.rules.slice(0, 10) : []) {
     const need = Object.hasOwn(PARAMS, r?.type) ? PARAMS[r.type] : null;
-    const ok = need && need.every((k) => Number(r[k]) > 0 &&
+    const ok = need && need.every((k) => (LEVELS.includes(r.type) ? Math.abs(Number(r[k])) <= 100 : Number(r[k]) > 0) &&
       (!["n", "fast", "slow"].includes(k) || (Number.isInteger(Number(r[k])) && r[k] >= 2 && r[k] <= 200)));
     const within = Number(r?.within ?? 1);
-    if (ok && (EVENTS.has(r.type) ? [1, 3, 5, 10].includes(within) : within === 1)) {
-      rules.push(Object.fromEntries([["type", r.type], ...(EVENTS.has(r.type) ? [["within", within]] : []),
+    const tf = String(r?.tf ?? "D");
+    if (ok && ["D", "W", "M"].includes(tf) && (EVENTS.has(r.type) ? [1, 3, 5, 10].includes(within) : within === 1)) {
+      rules.push(Object.fromEntries([["type", r.type], ...(r.type === "min_price" ? [] : [["tf", tf]]), ...(EVENTS.has(r.type) ? [["within", within]] : []),
         ...need.map((k) => [k, Number(r[k])])]));
     }
     else unsupported.push(`a condition the app couldn't use (${String(r?.type)})`);

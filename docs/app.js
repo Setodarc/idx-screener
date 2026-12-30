@@ -185,35 +185,45 @@ setInterval(async () => {
 
 // ---------- screeners ----------
 const RULES = {
-  sma_above_sma: ["SMA higher than SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
-  sma_below_sma: ["SMA lower than SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
-  ema_above_ema: ["EMA higher than EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
-  ema_below_ema: ["EMA lower than EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
-  price_above_sma: ["Price higher than SMA", ["n", "Days", 20]], price_below_sma: ["Price lower than SMA", ["n", "Days", 20]],
+  sma_above_sma: ["SMA higher than SMA", ["fast", "First SMA periods", 10], ["slow", "Second SMA periods", 20]],
+  sma_below_sma: ["SMA lower than SMA", ["fast", "First SMA periods", 10], ["slow", "Second SMA periods", 20]],
+  ema_above_ema: ["EMA higher than EMA", ["fast", "First EMA periods", 12], ["slow", "Second EMA periods", 26]],
+  ema_below_ema: ["EMA lower than EMA", ["fast", "First EMA periods", 12], ["slow", "Second EMA periods", 26]],
+  price_above_sma: ["Price higher than SMA", ["n", "Periods", 20]], price_below_sma: ["Price lower than SMA", ["n", "Periods", 20]],
   macd_bull: ["MACD crosses above signal"], macd_bear: ["MACD crosses below signal"],
   macd_above_signal: ["MACD higher than signal"], macd_below_signal: ["MACD lower than signal"], macd_above_zero: ["MACD higher than zero"],
-  change_up: ["Today up more than (%)", ["value", "Percent", 3]], change_down: ["Today down more than (%)", ["value", "Percent", 3]],
-  price_cross_above_sma: ["Price crosses above SMA", ["n", "Days", 20]],
-  price_cross_below_sma: ["Price crosses below SMA", ["n", "Days", 20]],
-  sma_golden_cross: ["SMA crosses up over SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
-  sma_cross_below: ["SMA crosses down under SMA", ["fast", "First SMA days", 10], ["slow", "Second SMA days", 20]],
-  ema_cross_above: ["EMA crosses up over EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
-  ema_cross_below: ["EMA crosses down under EMA", ["fast", "First EMA days", 12], ["slow", "Second EMA days", 26]],
+  change_up: ["Up more than (%)", ["value", "Percent", 3]], change_down: ["Down more than (%)", ["value", "Percent", 3]],
+  price_cross_above_sma: ["Price crosses above SMA", ["n", "Periods", 20]],
+  price_cross_below_sma: ["Price crosses below SMA", ["n", "Periods", 20]],
+  sma_golden_cross: ["SMA crosses up over SMA", ["fast", "First SMA periods", 10], ["slow", "Second SMA periods", 20]],
+  sma_cross_below: ["SMA crosses down under SMA", ["fast", "First SMA periods", 10], ["slow", "Second SMA periods", 20]],
+  ema_cross_above: ["EMA crosses up over EMA", ["fast", "First EMA periods", 12], ["slow", "Second EMA periods", 26]],
+  ema_cross_below: ["EMA crosses down under EMA", ["fast", "First EMA periods", 12], ["slow", "Second EMA periods", 26]],
   macd_zero_up: ["MACD crosses up over zero"], macd_zero_down: ["MACD crosses down under zero"],
   rsi_cross_above: ["RSI (14) crosses up over", ["value", "Level", 30]],
   rsi_cross_below: ["RSI (14) crosses down under", ["value", "Level", 70]],
   rsi_below: ["RSI (14) below", ["value", "Level", 30]], rsi_above: ["RSI (14) above", ["value", "Level", 70]],
-  volume_spike: ["Volume above 20-day average", ["value", "Times", 2]],
+  tsi_bull: ["TSI crosses above signal"], tsi_bear: ["TSI crosses below signal"],
+  tsi_above_signal: ["TSI higher than signal"], tsi_below_signal: ["TSI lower than signal"],
+  tsi_zero_up: ["TSI crosses up over zero"], tsi_zero_down: ["TSI crosses down under zero"],
+  tsi_above: ["TSI above", ["value", "Level", 0]], tsi_below: ["TSI below", ["value", "Level", 0]],
+  volume_spike: ["Volume above 20-candle average", ["value", "Times", 2]],
   min_price: ["Price at least (Rp)", ["value", "Rupiah", 100]],
-  min_value: ["Average daily value at least (Rp)", ["value", "Rupiah", 1000000000]],
+  min_value: ["Average traded value at least (Rp)", ["value", "Rupiah", 1000000000]],
 };
 const EVENTS = new Set(["macd_bull", "macd_bear", "macd_zero_up", "macd_zero_down", "price_cross_above_sma", "price_cross_below_sma",
   "sma_golden_cross", "sma_cross_below", "ema_cross_above", "ema_cross_below", "rsi_cross_above", "rsi_cross_below",
-  "volume_spike", "change_up", "change_down"]);
-const PERIODS = { 1: "Today", 3: "Last 3 trading days", 5: "Last week (5 trading days)", 10: "Last 2 weeks (10 trading days)" };
+  "volume_spike", "change_up", "change_down", "tsi_bull", "tsi_bear", "tsi_zero_up", "tsi_zero_down"]);
+const TIMEFRAMES = { D: "Daily", W: "Weekly", M: "Monthly" };
+const LEVELS = ["tsi_above", "tsi_below"];  // these levels may be zero or negative
+const PERIODS = {
+  D: { 1: "Today", 3: "Last 3 trading days", 5: "Last week (5 trading days)", 10: "Last 2 weeks (10 trading days)" },
+  W: { 1: "This week", 3: "Last 3 weeks", 5: "Last 5 weeks", 10: "Last 10 weeks" },
+  M: { 1: "This month", 3: "Last 3 months", 5: "Last 5 months", 10: "Last 10 months" },
+};
 const describe = (s) => s.mode === "plain" ? s.query
-  : s.rules.map((r) => [RULES[r.type][0], ...RULES[r.type].slice(1).map(([k]) => r[k].toLocaleString()),
-    r.within > 1 ? `(${PERIODS[r.within].toLowerCase()})` : ""].join(" ").trim()).join(" and ");
+  : s.rules.map((r) => [r.tf && r.tf !== "D" ? TIMEFRAMES[r.tf] : "", RULES[r.type][0], ...RULES[r.type].slice(1).map(([k]) => r[k].toLocaleString()),
+    r.within > 1 ? `(${PERIODS[r.tf ?? "D"][r.within].toLowerCase()})` : ""].join(" ").trim()).join(" and ");
 
 async function screeners() {
   const [list, keys] = await Promise.all([q(sb.from("screeners").select("*").order("created_at")), savedKeys()]);
@@ -251,19 +261,27 @@ function builder(s, keys) {
     const type = el("select", {}, Object.entries(RULES).map(([k, v]) => el("option", { value: k }, v[0])));
     type.value = rule.type;
     const params = el("div", { className: "row" });
+    const tf = el("select", {}, Object.entries(TIMEFRAMES).map(([k, v]) => el("option", { value: k }, v)));
+    tf.value = rule.tf ?? "D";
+    tf.addEventListener("change", () => {  // rename the "When" choices, keeping the numbers typed
+      for (const o of params.querySelectorAll("select.when option")) o.textContent = PERIODS[tf.value][o.value];
+    });
     const item = { read: null };
     const draw = () => {
-      const inputs = RULES[type.value].slice(1).map(([k, label, def]) => [k, field(label, { type: "number", step: "any", min: 0, value: rule[k] ?? def })]);
+      const inputs = RULES[type.value].slice(1).map(([k, label, def]) => [k, field(label, { type: "number", step: "any", min: LEVELS.includes(type.value) ? -100 : 0, value: rule[k] ?? def })]);
       let when = null;
       if (EVENTS.has(type.value)) {
-        when = el("select", {}, Object.entries(PERIODS).map(([k, v]) => el("option", { value: k }, v)));
+        when = el("select", {}, Object.entries(PERIODS[tf.value]).map(([k, v]) => el("option", { value: k }, v)));
+        when.className = "when";
         when.value = String(rule.within ?? 1);
       }
-      params.replaceChildren(...inputs.map(([, f]) => el("div", { className: "grow" }, f.node)),
+      const timed = type.value !== "min_price";  // a price is the same on any timeframe
+      params.replaceChildren(...(timed ? [el("div", { className: "grow" }, el("label", {}, "Timeframe", tf))] : []),
+        ...inputs.map(([, f]) => el("div", { className: "grow" }, f.node)),
         ...(when ? [el("div", { className: "grow" }, el("label", {}, "When", when))] : []));
-      item.read = () => Object.fromEntries([["type", type.value], ...(when ? [["within", Number(when.value)]] : []), ...inputs.map(([k, f]) => {
+      item.read = () => Object.fromEntries([["type", type.value], ...(timed ? [["tf", tf.value]] : []), ...(when ? [["within", Number(when.value)]] : []), ...inputs.map(([k, f]) => {
         const v = Number(f.input.value);
-        if (!(v > 0) || (["n", "fast", "slow"].includes(k) && (!Number.isInteger(v) || v < 2 || v > 200))) throw new Error("Check the numbers. SMA days must be 2 to 200.");
+        if (!(LEVELS.includes(type.value) ? f.input.value !== "" && Math.abs(v) <= 100 : v > 0) || (["n", "fast", "slow"].includes(k) && (!Number.isInteger(v) || v < 2 || v > 200))) throw new Error("Check the numbers. SMA periods must be 2 to 200.");
         return [k, v];
       })]);
     };
@@ -290,7 +308,7 @@ function builder(s, keys) {
   const describeBox = keys.gemini
     ? el("div", {}, el("label", {}, "Describe it in your own words (Gemini)", sentence), el("div", { className: "row" }, translate), note)
     : muted("Add a Gemini key in Settings to describe screeners in your own words.");
-  const rulesBox = el("div", {}, describeBox, muted("All conditions must be true. Indonesian stocks, daily candles."), rows,
+  const rulesBox = el("div", {}, describeBox, muted("All conditions must be true. Indonesian stocks. Pick daily, weekly or monthly candles for each condition; the current week or month is unfinished until it ends."), rows,
     el("div", { className: "row" }, button("Add condition", () => addRule())));
   const plainBox = el("div", {}, el("label", {}, "Describe the screener", query), el("div", { className: "row" },
     button("Preview", async () => {

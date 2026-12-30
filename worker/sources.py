@@ -178,6 +178,7 @@ class Yahoo:
 
     def __init__(self):
         self.cache = {}
+        self.years = {}
         self._universe = None
 
     def universe(self):
@@ -197,12 +198,12 @@ class Yahoo:
             self._universe = sorted(set(found))
         return self._universe
 
-    def history(self, symbols):
+    def history(self, symbols, years=1):
         import yfinance as yf
-        want = [s for s in symbols if s not in self.cache]
+        want = [s for s in symbols if s not in self.cache or self.years.get(s, 1) < years]
         for i in range(0, len(want), 100):
             batch = want[i:i + 100]
-            data = yf.download(batch, period="1y", interval="1d", group_by="ticker",
+            data = yf.download(batch, period=f"{years}y", interval="1d", group_by="ticker",
                                auto_adjust=False, progress=False, threads=4)
             for s in batch:
                 try:
@@ -210,7 +211,7 @@ class Yahoo:
                     df = df.rename(columns=str.lower)[COLS].dropna()
                     if len(df):
                         df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
-                        self.cache[s] = df
+                        self.cache[s], self.years[s] = df, years
                 except KeyError:
                     pass
             time.sleep(2)
