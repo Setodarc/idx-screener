@@ -37,6 +37,14 @@ def tsi(close):
     return line, line.ewm(span=7, adjust=False).mean()
 
 
+def stochastic(df, k=14, smooth=1, d=3):
+    """%K and %D, 0 to 100."""
+    low, high = df["low"].rolling(k).min(), df["high"].rolling(k).max()
+    fast = (100 * (df["close"] - low) / (high - low)).where(high > low, 50).where(low.notna())
+    line = fast.rolling(smooth).mean()
+    return line, line.rolling(d).mean()
+
+
 def candles(df, tf):
     """Daily bars grouped into weeks or months. The current one is unfinished until the period ends."""
     if tf == "D":
