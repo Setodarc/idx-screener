@@ -3,7 +3,7 @@
 Signal: daily TSI crosses above its signal line, and the JKSE weekly MACD line is above its signal line
 (the week in progress counts with that day's close). Buy at the next open. Sell at the nearest resistance
 known on the signal day (exit="resistance"), or at the open after TSI
-crosses back below its signal (exit="cross", which main() runs). Stop one tick below the lowest price of the week before the buy. No time limit.
+crosses back below its signal (exit="cross"); exit="r2", which main() runs, sells at the second resistance up. Stop one tick below the lowest price of the week before the buy. No time limit.
 One open trade per stock. Prints summary tables only; it reads no user data.
 """
 from concurrent.futures import ProcessPoolExecutor
@@ -90,6 +90,8 @@ def trades(item, market_up, filtered, exit="resistance"):
                             ret=(price if result else c[-1]) * (1 - SELL_FEE) / (o[e] * (1 + BUY_FEE)) - 1))
             continue
         resistance = levels(df.iloc[max(0, i - 299):i + 1])[1]
+        if exit == "r2":
+            resistance = resistance[1:]  # aim for the second level up
         if not resistance:
             out.append(dict(row, skipped="no resistance above the price"))
             continue
@@ -127,7 +129,8 @@ def summary(name, t):
           f"| average per trade {done.ret.mean():+.2%} | median {done.ret.median():+.2%}\n"
           f"  median distance to target {done.upside.median():.1%}, to stop {done.downside.median():.1%} "
           f"| median days held {done.days.median():.0f} | both levels on one day {done.both.mean():.1%} "
-          f"| still open {(t.result == 'open').sum():,}")
+          f"| still open {(t.result == 'open').sum():,}\n"
+          f"  average without the best 1% {done.ret[done.ret <= done.ret.quantile(.99)].mean():+.2%}")
 
 
 def cross_summary(name, t):
@@ -159,17 +162,17 @@ def main():
     print(f"JKSE weekly MACD was above its signal on {market_up.iloc[200:].mean():.0%} of days; "
           f"data {jkse.index[0]:%d %b %Y} to {jkse.index[-1]:%d %b %Y}; today's filter: {'ON' if market_up.iloc[-1] else 'OFF'}")
     with ProcessPoolExecutor() as pool:
-        tables = {f: pd.DataFrame([r for part in pool.map(partial(trades, market_up=market_up, filtered=f, exit="cross"),
+        tables = {f: pd.DataFrame([r for part in pool.map(partial(trades, market_up=market_up, filtered=f, exit="r2"),
                                                           frames.items(), chunksize=5) for r in part])
                   for f in (True, False)}
     yes, everything = tables[True], tables[False]
-    cross_summary("\nSELL ON TSI DEAD CROSS (with the JKSE filter)", yes)
+    summary("\nSELL AT THE SECOND RESISTANCE (with the JKSE filter)", yes)
     print("  not traded:", yes.skipped[yes.skipped != ""].value_counts().to_dict())
-    cross_summary("\nSAME RULES WITHOUT THE JKSE FILTER", everything)
-    cross_summary("\nTRADES TAKEN ONLY WHILE THE FILTER WAS OFF", everything[~everything.market_up])
+    summary("\nSAME RULES WITHOUT THE JKSE FILTER", everything)
+    summary("\nTRADES TAKEN ONLY WHILE THE FILTER WAS OFF", everything[~everything.market_up])
     print("\nYOUR RULES BY YEAR OF PURCHASE")
     for year, y in yes.groupby("year"):
-        cross_summary(str(year), y)
+        summary(str(year), y)
 
 
 if __name__ == "__main__":
