@@ -5,7 +5,7 @@ on:
       script:
         description: "Which test to run"
         type: choice
-        options: [backtest, backtest_tsi]
+        options: [backtest, backtest_tsi, backtest_select]
         default: backtest
 permissions:
   contents: read
