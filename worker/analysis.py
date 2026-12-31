@@ -79,6 +79,9 @@ def analyze(df):
     elif call == "SELL" and resistance:
         watch = f"The signal weakens on a close above resistance {resistance[0]:,}."
     fmt = lambda xs: " and ".join(f"{x:,} ({percent(x, close)})" for x in xs) or "none in the last 120 days"
+    ratio = profit_loss(out["close"], support, resistance)
+    if ratio is not None:
+        watch = f"{watch} Profit/loss ratio to the nearest levels: {ratio:.2f} to 1.".strip()
     out["text"] = " ".join(x for x in (
         f"Technical signal {call}: {', '.join(out['reasons'])}. RSI is {out['rsi']}; volume is "
         f"{out['volume_ratio']}x its 20-day average.", note, f"Support (downside): {fmt(support)}. Resistance (upside): {fmt(resistance)}.",
@@ -89,6 +92,13 @@ def analyze(df):
 def percent(level, close):
     """Distance from the latest close: positive is upside, negative is downside."""
     return f"{(level / close - 1) * 100:+.1f}%"
+
+
+def profit_loss(close, support, resistance):
+    """Upside to the nearest resistance divided by downside to the nearest support; None if either is missing."""
+    if not support or not resistance or close <= support[0]:
+        return None
+    return (resistance[0] - close) / (close - support[0])
 
 
 def numbers(text):

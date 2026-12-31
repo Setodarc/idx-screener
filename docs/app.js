@@ -350,10 +350,13 @@ function analysisRows(m) {
     const p = (x / a.close - 1) * 100;  // distance from the latest close
     return `${x.toLocaleString()} (${p > 0 ? "+" : ""}${p.toFixed(1)}%)`;
   }).join(", ") || "none";
+  const near = a.support.length && a.resistance.length && a.close > a.support[0];
+  const ratio = near ? (a.resistance[0] - a.close) / (a.close - a.support[0]) : null;
   const detail = el("tr", { hidden: true }, el("td", { colSpan: 4 },
     el("p", {}, a.text),
     el("p", { className: "down" }, `Support (downside/loss): ${list(a.support)}`),
     el("p", { className: "up" }, `Resistance (upside/profit): ${list(a.resistance)}`),
+    el("p", {}, el("strong", {}, ratio === null ? "Profit/loss ratio: not available" : `Profit/loss ratio: ${ratio.toFixed(2)} : 1`)),
     muted(`Fibonacci (${a.fib.swing} swing ${a.fib.low.toLocaleString()} to ${a.fib.high.toLocaleString()}): ` +
       Object.entries(a.fib.levels).map(([p, v]) => `${p} = ${v.toLocaleString()}`).join(", ")),
     muted(`Prices to ${a.as_of}.`)));

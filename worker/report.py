@@ -6,7 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
-from analysis import DISCLAIMER, percent
+from analysis import DISCLAIMER, percent, profit_loss
 from indicators import macd, sma, stochastic, tsi
 
 MAX_CHARTS = 120
@@ -102,7 +102,9 @@ def chart(symbol, full, a=None):
         extra = "" if label.startswith("Fib") else f" ({percent(value, a['close'])})"
         price.annotate(f"{label} {value:,}{extra}", (1.0, previous), xycoords=("axes fraction", "data"),
                        fontsize=6.5, color=color, va="center")
-    price.set_title(f"SIGNAL: {a['call']}", loc="right", fontweight="bold")
+    ratio = profit_loss(a["close"], a["support"], a["resistance"])
+    extra = "" if ratio is None else f"   Profit/loss {ratio:.2f} : 1"
+    price.set_title(f"SIGNAL: {a['call']}{extra}", loc="right", fontweight="bold")
     fib = a["fib"]
     text = textwrap.fill(a["text"], 185).replace("$", r"\$")
     text += f"\nFibonacci of the {fib['swing']} swing {fib['low']:,} to {fib['high']:,} (last 120 days)."
