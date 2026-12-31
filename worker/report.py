@@ -104,7 +104,7 @@ def chart(symbol, full, a=None):
                        fontsize=6.5, color=color, va="center")
     ratio = profit_loss(a["close"], a["support"], a["resistance"])
     extra = "" if ratio is None else f"   Profit/loss {ratio:.2f} : 1"
-    price.set_title(f"SIGNAL: {a['call']}{extra}", loc="right", fontweight="bold")
+    price.set_title(f"TREND: {a['call']}{extra}", loc="right", fontweight="bold")
     fib = a["fib"]
     text = textwrap.fill(a["text"], 185).replace("$", r"\$")
     text += f"\nFibonacci of the {fib['swing']} swing {fib['low']:,} to {fib['high']:,} (last 120 days)."

@@ -21,5 +21,5 @@ svg.spark { width:120px; height:34px; display:block; }
 .name { display:flex; align-items:center; gap:8px; flex-wrap:wrap; } .name strong { min-width:48px; }
 button.signal { color:#fff; border:0; font-size:13px; font-weight:700; border-radius:999px; padding:5px 12px; min-height:34px; white-space:nowrap; }
 button.signal::after { content:" ▾"; } button.signal[aria-expanded=true]::after { content:" ▴"; }
-button.buy { background:#15803d; } button.sell { background:#b42318; } button.wait { background:#a15c07; }
+button.uptrend { background:#15803d; } button.downtrend { background:#b42318; } button.mixed { background:#a15c07; }
 @media (max-width:520px) { svg.spark { width:70px; } }

@@ -1,4 +1,4 @@
-"""Rule-based analysis of one stock: levels, Fibonacci, and a technical buy / sell / wait signal."""
+"""Rule-based analysis of one stock: levels, Fibonacci, and a trend label (uptrend / downtrend / mixed)."""
 import json
 import re
 
@@ -7,11 +7,11 @@ import requests
 from indicators import macd, rsi, sma
 
 TOP_N = 20
-DISCLAIMER = ("DISCLAIMER: Signals are produced automatically from price data by fixed technical rules, "
+DISCLAIMER = ("DISCLAIMER: Trend labels are produced automatically from price data by fixed technical rules, "
               "for personal information and education only. This is not investment advice, a recommendation "
               "or an offer to buy or sell any security, and not the work of a licensed investment adviser. "
               "Data may be late or wrong. Do your own research; you bear all decisions and losses.\n"
-              "SANGGAHAN: Sinyal dibuat otomatis dan bukan nasihat investasi, rekomendasi, ajakan membeli "
+              "SANGGAHAN: Label tren dibuat otomatis dan bukan nasihat investasi, rekomendasi, ajakan membeli "
               "atau menjual efek. Keputusan dan risiko sepenuhnya ada pada Anda (DYOR).")
 
 
@@ -61,12 +61,8 @@ def analyze(df):
               (line.iloc[-1] > 0, "MACD above zero", "MACD at or below zero"),
               (r > 50, "RSI above 50", "RSI at or below 50")]
     score = sum(1 if ok else -1 for ok, _, _ in checks)
-    call = "BUY" if score >= 3 else "SELL" if score <= -3 else "WAIT"
-    note = ""
-    if call == "BUY" and r > 70:
-        call, note = "WAIT", "Trend is positive but RSI is overbought."
-    if call == "SELL" and r < 30:
-        call, note = "WAIT", "Trend is negative but RSI is oversold."
+    call = "UPTREND" if score >= 3 else "DOWNTREND" if score <= -3 else "MIXED"
+    note = "RSI is overbought." if r > 70 else "RSI is oversold." if r < 30 else ""
     support, resistance = levels(df)
     base = v.iloc[-21:-1].mean()
     out = {"call": call, "score": score, "close": round(close), "rsi": round(r), "support": support,
@@ -74,16 +70,16 @@ def analyze(df):
            "volume_ratio": round(float(v.iloc[-1] / base), 1) if base > 0 else 0,
            "reasons": [yes if ok else no for ok, yes, no in checks]}
     watch = ""
-    if call == "BUY" and support:
-        watch = f"The signal weakens on a close below support {support[0]:,}."
-    elif call == "SELL" and resistance:
-        watch = f"The signal weakens on a close above resistance {resistance[0]:,}."
+    if call == "UPTREND" and support:
+        watch = f"This view weakens on a close below support {support[0]:,}."
+    elif call == "DOWNTREND" and resistance:
+        watch = f"This view weakens on a close above resistance {resistance[0]:,}."
     fmt = lambda xs: " and ".join(f"{x:,} ({percent(x, close)})" for x in xs) or "none in the last 120 days"
     ratio = profit_loss(out["close"], support, resistance)
     if ratio is not None:
         watch = f"{watch} Profit/loss ratio to the nearest levels: {ratio:.2f} to 1.".strip()
     out["text"] = " ".join(x for x in (
-        f"Technical signal {call}: {', '.join(out['reasons'])}. RSI is {out['rsi']}; volume is "
+        f"Trend {call}: {', '.join(out['reasons'])}. RSI is {out['rsi']}; volume is "
         f"{out['volume_ratio']}x its 20-day average.", note, f"Support (downside): {fmt(support)}. Resistance (upside): {fmt(resistance)}.",
         watch) if x)
     return out
@@ -108,7 +104,7 @@ def numbers(text):
 def gemini_commentary(key, items):
     """Rewrites the facts as short commentary. Any text with a new number or a different call is dropped."""
     prompt = ("For each stock write 2-3 plain English sentences of technical commentary using ONLY the facts given. "
-              "Keep its signal, write it in capitals, add no price targets, news or other numbers. "
+              "Keep its trend label, write it in capitals, never tell anyone to buy, sell or hold, add no price targets, news or other numbers. "
               'Return JSON {"SYMBOL": "text", ...}.\n' + json.dumps({s: a["text"] for s, a in items.items()}))
     r = requests.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
                       headers={"x-goog-api-key": key}, timeout=90,
@@ -120,8 +116,9 @@ def gemini_commentary(key, items):
         text = answer.get(symbol)
         if not isinstance(text, str):
             continue
-        calls = set(re.findall(r"\b(BUY|SELL|WAIT)\b", text))
-        if calls <= {a["call"]} and calls and numbers(text) <= numbers(a["text"]):
+        calls = set(re.findall(r"\b(UPTREND|DOWNTREND|MIXED)\b", text))
+        advice = re.search(r"\b(buy|sell|hold)(ing|s)?\b", text, re.I)
+        if calls == {a["call"]} and not advice and numbers(text) <= numbers(a["text"]):
             a["text"], a["by"] = text.strip(), "Gemini"
 
 
@@ -145,7 +142,7 @@ def add_analysis(sections, frames, gemini_key=None):
             if done[symbol]:
                 m["analysis"] = done[symbol]
         if len(s["matches"]) > TOP_N:
-            s["notes"].append(f"Signals are shown for the {TOP_N} most traded matches.")
+            s["notes"].append(f"Trend analysis is shown for the {TOP_N} most traded matches.")
     items = {k: a for k, a in done.items() if a}
     if gemini_key and items:
         try:

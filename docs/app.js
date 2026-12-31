@@ -343,9 +343,12 @@ function spark(values) {
   svg.append(line);
   return svg;
 }
-const DISCLAIMER = "Signals are automatic results of fixed technical rules, for information and education only. Not investment advice, a recommendation or an offer to buy or sell, and not from a licensed investment adviser. Do your own research; all decisions and losses are yours. Bukan ajakan membeli atau menjual efek (DYOR).";
+const DISCLAIMER = "Trend labels are automatic results of fixed technical rules, for information and education only. Not investment advice, a recommendation or an offer to buy or sell, and not from a licensed investment adviser. Do your own research; all decisions and losses are yours. Bukan ajakan membeli atau menjual efek (DYOR).";
+const TRENDS = { BUY: "UPTREND", SELL: "DOWNTREND", WAIT: "MIXED" };  // names used by older results
 function analysisRows(m) {
   const a = m.analysis;
+  const trend = TRENDS[a.call] ?? a.call;
+  const label = trend[0] + trend.slice(1).toLowerCase();
   const list = (xs) => xs.map((x) => {
     const p = (x / a.close - 1) * 100;  // distance from the latest close
     return `${x.toLocaleString()} (${p > 0 ? "+" : ""}${p.toFixed(1)}%)`;
@@ -353,17 +356,17 @@ function analysisRows(m) {
   const near = a.support.length && a.resistance.length && a.close > a.support[0];
   const ratio = near ? (a.resistance[0] - a.close) / (a.close - a.support[0]) : null;
   const detail = el("tr", { hidden: true }, el("td", { colSpan: 4 },
-    el("p", {}, a.text),
+    el("p", {}, a.text.replace(/Technical signal (BUY|SELL|WAIT)/, (_, c) => `Trend ${TRENDS[c]}`).replace("The signal weakens", "This view weakens")),
     el("p", { className: "down" }, `Support (downside/loss): ${list(a.support)}`),
     el("p", { className: "up" }, `Resistance (upside/profit): ${list(a.resistance)}`),
     el("p", {}, el("strong", {}, ratio === null ? "Profit/loss ratio: not available" : `Profit/loss ratio: ${ratio.toFixed(2)} : 1`)),
     muted(`Fibonacci (${a.fib.swing} swing ${a.fib.low.toLocaleString()} to ${a.fib.high.toLocaleString()}): ` +
       Object.entries(a.fib.levels).map(([p, v]) => `${p} = ${v.toLocaleString()}`).join(", ")),
     muted(`Prices to ${a.as_of}.`)));
-  const toggle = el("button", { type: "button", className: `signal ${a.call.toLowerCase()}`, onclick: () => {
+  const toggle = el("button", { type: "button", className: `signal ${trend.toLowerCase()}`, onclick: () => {
     detail.hidden = !detail.hidden;
     toggle.setAttribute("aria-expanded", String(!detail.hidden));
-  } }, `${a.call} · Analysis`);
+  } }, `${label} · Analysis`);
   toggle.setAttribute("aria-expanded", "false");
   return { toggle, detail };
 }

@@ -1,4 +1,4 @@
-"""Replays the app's BUY / SELL / WAIT signal and profit/loss ratio on past IDX data.
+"""Replays the app's trend label and profit/loss ratio on past IDX data.
 
 For each sampled day the analysis sees only the prices up to that day. A trade then enters at the next
 day's open, with the nearest resistance as target and the nearest support as stop.
@@ -78,12 +78,12 @@ def report(t):
         d = t[t.hold == hold]
         print(f"\nHOLDING UP TO {hold} TRADING DAYS")
         print(f"  {'every signal':<26}{stats(d)}")
-        for call in ("BUY", "WAIT", "SELL"):
+        for call in ("UPTREND", "MIXED", "DOWNTREND"):
             for name, mask in buckets.items():
                 print(f"  {call + ', ' + name:<26}{stats(d[(d.call == call) & mask.reindex(d.index)])}")
-        print("  BUY with ratio 2 or more, by year of the signal (compare with every signal that year):")
+        print("  UPTREND with ratio 2 or more, by year of the signal (compare with every signal that year):")
         for year, y in d.groupby("year"):
-            print(f"    {year} BUY 2+      {stats(y[(y.call == 'BUY') & (y.ratio >= 2)])}")
+            print(f"    {year} UP 2+       {stats(y[(y.call == 'UPTREND') & (y.ratio >= 2)])}")
             print(f"    {year} everything  {stats(y)}")
 
 
