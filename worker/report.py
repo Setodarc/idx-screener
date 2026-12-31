@@ -6,7 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
-from analysis import DISCLAIMER
+from analysis import DISCLAIMER, percent
 from indicators import macd, sma, stochastic, tsi
 
 MAX_CHARTS = 120
@@ -93,14 +93,20 @@ def chart(symbol, full, a=None):
         return fig
     marks = [(x, "#15803d", "--", "S") for x in a["support"]] + [(x, "#b91c1c", "--", "R") for x in a["resistance"]]
     marks += [(x, "#7c3aed", ":", f"Fib {p}") for p, x in a["fib"]["levels"].items()]
-    for value, color, style, label in marks:
+    for value, color, style, _ in marks:
         price.axhline(value, color=color, linestyle=style, linewidth=0.8)
-        price.annotate(f"{label} {value:,}", (1.0, value), xycoords=("axes fraction", "data"), fontsize=6.5, color=color, va="center")
+    low, high = price.get_ylim()
+    gap, previous = (high - low) * 0.06, None
+    for value, color, _, label in sorted(marks, key=lambda x: x[0]):  # keep nearby labels from printing over each other
+        previous = value if previous is None else max(value, previous + gap)
+        extra = "" if label.startswith("Fib") else f" ({percent(value, a['close'])})"
+        price.annotate(f"{label} {value:,}{extra}", (1.0, previous), xycoords=("axes fraction", "data"),
+                       fontsize=6.5, color=color, va="center")
     price.set_title(f"SIGNAL: {a['call']}", loc="right", fontweight="bold")
     fib = a["fib"]
     text = textwrap.fill(a["text"], 185).replace("$", r"\$")
     text += f"\nFibonacci of the {fib['swing']} swing {fib['low']:,} to {fib['high']:,} (last 120 days)."
     fig.text(0.02, 0.2, text, fontsize=8, va="top")
     fig.text(0.02, 0.07, "\n".join(textwrap.fill(x, 210) for x in DISCLAIMER.split("\n")), fontsize=6, va="top", color="#555")
-    fig.tight_layout(rect=(0, 0.22, 0.94, 1))
+    fig.tight_layout(rect=(0, 0.22, 0.91, 1))
     return fig

@@ -78,12 +78,17 @@ def analyze(df):
         watch = f"The signal weakens on a close below support {support[0]:,}."
     elif call == "SELL" and resistance:
         watch = f"The signal weakens on a close above resistance {resistance[0]:,}."
-    fmt = lambda xs: " and ".join(f"{x:,}" for x in xs) or "none in the last 120 days"
+    fmt = lambda xs: " and ".join(f"{x:,} ({percent(x, close)})" for x in xs) or "none in the last 120 days"
     out["text"] = " ".join(x for x in (
         f"Technical signal {call}: {', '.join(out['reasons'])}. RSI is {out['rsi']}; volume is "
-        f"{out['volume_ratio']}x its 20-day average.", note, f"Support: {fmt(support)}. Resistance: {fmt(resistance)}.",
+        f"{out['volume_ratio']}x its 20-day average.", note, f"Support (downside): {fmt(support)}. Resistance (upside): {fmt(resistance)}.",
         watch) if x)
     return out
+
+
+def percent(level, close):
+    """Distance from the latest close: positive is upside, negative is downside."""
+    return f"{(level / close - 1) * 100:+.1f}%"
 
 
 def numbers(text):
