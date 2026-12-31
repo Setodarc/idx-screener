@@ -6,7 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
-from analysis import DISCLAIMER, percent, profit_loss
+from analysis import DISCLAIMER, percent, ratios
 from indicators import macd, sma, stochastic, tsi
 
 MAX_CHARTS = 120
@@ -91,7 +91,7 @@ def chart(symbol, full, a=None):
     if not a:
         fig.tight_layout()
         return fig
-    marks = [(x, "#15803d", "--", "S") for x in a["support"]] + [(x, "#b91c1c", "--", "R") for x in a["resistance"]]
+    marks = [(x, "#15803d", "--", f"S{i}") for i, x in enumerate(a["support"], 1)] + [(x, "#b91c1c", "--", f"R{i}") for i, x in enumerate(a["resistance"], 1)]
     marks += [(x, "#7c3aed", ":", f"Fib {p}") for p, x in a["fib"]["levels"].items()]
     for value, color, style, _ in marks:
         price.axhline(value, color=color, linestyle=style, linewidth=0.8)
@@ -102,8 +102,7 @@ def chart(symbol, full, a=None):
         extra = "" if label.startswith("Fib") else f" ({percent(value, a['close'])})"
         price.annotate(f"{label} {value:,}{extra}", (1.0, previous), xycoords=("axes fraction", "data"),
                        fontsize=6.5, color=color, va="center")
-    ratio = profit_loss(a["close"], a["support"], a["resistance"])
-    extra = "" if ratio is None else f"   Profit/loss {ratio:.2f} : 1"
+    extra = "".join(f"   {name} {value:.2f} : 1" for name, value in ratios(a["close"], a["support"], a["resistance"]))
     price.set_title(f"TREND: {a['call']}{extra}", loc="right", fontweight="bold")
     fib = a["fib"]
     text = textwrap.fill(a["text"], 185).replace("$", r"\$")

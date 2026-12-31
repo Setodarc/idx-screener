@@ -349,17 +349,20 @@ function analysisRows(m) {
   const a = m.analysis;
   const trend = TRENDS[a.call] ?? a.call;
   const label = trend[0] + trend.slice(1).toLowerCase();
-  const list = (xs) => xs.map((x) => {
+  const list = (xs, k) => xs.map((x, i) => {
     const p = (x / a.close - 1) * 100;  // distance from the latest close
-    return `${x.toLocaleString()} (${p > 0 ? "+" : ""}${p.toFixed(1)}%)`;
+    return `${k}${i + 1} ${x.toLocaleString()} (${p > 0 ? "+" : ""}${p.toFixed(1)}%)`;
   }).join(", ") || "none";
-  const near = a.support.length && a.resistance.length && a.close > a.support[0];
-  const ratio = near ? (a.resistance[0] - a.close) / (a.close - a.support[0]) : null;
+  const ratios = [0, 1].map((i) => {
+    const s = a.support[i], r = a.resistance[i];
+    const value = s && r && a.close > s ? `${((r - a.close) / (a.close - s)).toFixed(2)} : 1` : "not available";
+    return el("p", {}, el("strong", {}, `Profit/loss ratio R${i + 1}/S${i + 1}: ${value}`));
+  });
   const detail = el("tr", { hidden: true }, el("td", { colSpan: 4 },
     el("p", {}, a.text.replace(/Technical signal (BUY|SELL|WAIT)/, (_, c) => `Trend ${TRENDS[c]}`).replace("The signal weakens", "This view weakens")),
-    el("p", { className: "down" }, `Support (downside/loss): ${list(a.support)}`),
-    el("p", { className: "up" }, `Resistance (upside/profit): ${list(a.resistance)}`),
-    el("p", {}, el("strong", {}, ratio === null ? "Profit/loss ratio: not available" : `Profit/loss ratio: ${ratio.toFixed(2)} : 1`)),
+    el("p", { className: "down" }, `Support (downside/loss): ${list(a.support, "S")}`),
+    el("p", { className: "up" }, `Resistance (upside/profit): ${list(a.resistance, "R")}`),
+    ratios,
     muted(`Fibonacci (${a.fib.swing} swing ${a.fib.low.toLocaleString()} to ${a.fib.high.toLocaleString()}): ` +
       Object.entries(a.fib.levels).map(([p, v]) => `${p} = ${v.toLocaleString()}`).join(", ")),
     muted(`Prices to ${a.as_of}.`)));

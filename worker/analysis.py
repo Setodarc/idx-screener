@@ -74,13 +74,14 @@ def analyze(df):
         watch = f"This view weakens on a close below support {support[0]:,}."
     elif call == "DOWNTREND" and resistance:
         watch = f"This view weakens on a close above resistance {resistance[0]:,}."
-    fmt = lambda xs: " and ".join(f"{x:,} ({percent(x, close)})" for x in xs) or "none in the last 120 days"
-    ratio = profit_loss(out["close"], support, resistance)
-    if ratio is not None:
-        watch = f"{watch} Profit/loss ratio to the nearest levels: {ratio:.2f} to 1.".strip()
+    fmt = lambda xs, k: " and ".join(f"{k}{i} {x:,} ({percent(x, close)})" for i, x in enumerate(xs, 1)) or "none in the last 120 days"
+    pairs = ratios(out["close"], support, resistance)
+    if pairs:
+        shown = ", ".join(f"{name} {value:.2f} to 1" for name, value in pairs)
+        watch = f"{watch} Profit/loss ratio: {shown}.".strip()
     out["text"] = " ".join(x for x in (
         f"Trend {call}: {', '.join(out['reasons'])}. RSI is {out['rsi']}; volume is "
-        f"{out['volume_ratio']}x its 20-day average.", note, f"Support (downside): {fmt(support)}. Resistance (upside): {fmt(resistance)}.",
+        f"{out['volume_ratio']}x its 20-day average.", note, f"Support (downside): {fmt(support, 'S')}. Resistance (upside): {fmt(resistance, 'R')}.",
         watch) if x)
     return out
 
@@ -90,11 +91,17 @@ def percent(level, close):
     return f"{(level / close - 1) * 100:+.1f}%"
 
 
-def profit_loss(close, support, resistance):
-    """Upside to the nearest resistance divided by downside to the nearest support; None if either is missing."""
-    if not support or not resistance or close <= support[0]:
+def profit_loss(close, support, resistance, i=0):
+    """Upside to resistance i+1 divided by downside to support i+1 (i=0 is the nearest); None if either is missing."""
+    if len(support) <= i or len(resistance) <= i or close <= support[i]:
         return None
-    return (resistance[0] - close) / (close - support[0])
+    return (resistance[i] - close) / (close - support[i])
+
+
+def ratios(close, support, resistance):
+    """[("R1/S1", value), ("R2/S2", value)] for the pairs that exist."""
+    found = [(f"R{i + 1}/S{i + 1}", profit_loss(close, support, resistance, i)) for i in (0, 1)]
+    return [(name, value) for name, value in found if value is not None]
 
 
 def numbers(text):
